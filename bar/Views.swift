@@ -120,7 +120,7 @@ struct Pill: View {
                 }
                 .transition(.opacity)
             } else {
-                Name(height: 15 * z, resting: !model.open && model.style.small != .hidden)
+                Name(height: 20 * z, resting: !model.open && model.style.small != .hidden)
                     .modifier(Written())
                     .transition(.opacity)
             }
@@ -135,8 +135,8 @@ struct Pill: View {
         .overlay(DragArea(clicked: toggle, moved: moved, menu: model.menu))
         .onHover { hover.on = $0 }
         .accessibilityElement(children: .ignore)
-        .help("Open E&C Note (⌥ Space)")
-        .accessibilityLabel("Open E&C Note. \(model.pillWords ?? "")")
+        .help("Open TopNote (⌥ Space)")
+        .accessibilityLabel("Open TopNote. \(model.pillWords ?? "")")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { toggle() }
     }
@@ -195,9 +195,9 @@ struct Sheet: View {
     var body: some View {
         let z = model.zoom
         GeometryReader { all in
-        let side = model.sideWidth(in: all.size.width - (model.full ? 68 * z : 0))
+        let side = model.sideWidth(in: all.size.width - (model.full ? 42 * z : 0))
         HStack(spacing: 0) {
-            Color.clear.frame(width: model.full ? 68 * z : 0).background(DragArea(moved: moved))  // for the logo
+            Color.clear.frame(width: model.full ? 42 * z : 0).background(DragArea(moved: moved))  // for the logo
             Writing(model: model, moved: moved)
             Color(Theme.edge).frame(width: model.listHidden ? 0 : 1)
                 .overlay { if !model.listHidden { Grip(model: model, width: side, all: all.size.width).frame(width: 18).offset(x: 3) } }
@@ -268,7 +268,7 @@ struct Grip: View {
                 NSCursor.resizeLeftRight.set()
                 let model = now.model
                 model.side = (from.width + from.x - event.locationInWindow.x) / model.zoom
-                model.side = (model.sideWidth(in: now.all - (model.full ? 68 * model.zoom : 0)) / model.zoom).rounded()  // never further than you can see
+                model.side = (model.sideWidth(in: now.all - (model.full ? 42 * model.zoom : 0)) / model.zoom).rounded()  // never further than you can see
             }
             override func mouseUp(with event: NSEvent) {
                 guard from != nil else { return }
@@ -336,9 +336,9 @@ struct Places: View {
     var body: some View {
         let z = model.zoom
         HStack(spacing: 1 * z) {
-            button(.onTop, "pin.fill", "On top", "Keep E&C Note above other windows", z)
-            button(.behind, "square.2.layers.3d.bottom.filled", "Behind", "Let other windows cover E&C Note", z)
-            button(.hidden, "eye.slash", "Hide", "Hide E&C Note. Only the small logo stays.", z)
+            button(.onTop, "pin.fill", "On top", "Keep TopNote above other windows", z)
+            button(.behind, "square.2.layers.3d.bottom.filled", "Behind", "Let other windows cover TopNote", z)
+            button(.hidden, "eye.slash", "Hide", "Hide TopNote. Only the small logo stays.", z)
         }
         .padding(2 * z)
         .background(RoundedRectangle(cornerRadius: 8 * z).fill(Color(Theme.hover)))
@@ -386,7 +386,7 @@ struct Writing: View {
                 .clipped()
             footer
         }
-        .background { Backdrop(style: model.style).padding(.leading, model.full ? -68 * z : 0) }
+        .background { Backdrop(style: model.style).padding(.leading, model.full ? -42 * z : 0) }
     }
 
     private var heading: some View {
@@ -396,7 +396,7 @@ struct Writing: View {
                 Places(model: model, style: model.style).fixedSize().padding(.trailing, 5 * z)
                 Group {
                 if model.settings {
-                    Text("E&C Note").foregroundStyle(Color(Theme.soft)).fontWeight(.medium)
+                    Text("TopNote").foregroundStyle(Color(Theme.soft)).fontWeight(.medium)
                 } else if let note = model.note {
                     RoundedRectangle(cornerRadius: 1.5).fill(Color(note.color)).frame(width: 4 * z, height: 12 * z)
                     Text(note.topic).foregroundStyle(Color(note.color)).fontWeight(.semibold)
@@ -457,7 +457,7 @@ struct Writing: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         .disabled(model.working != nil || model.folders.isEmpty)
-        .help("Choose a folder for this note, or let E&C Note choose").accessibilityLabel("Folder for this note: \(model.into ?? "automatic")")
+        .help("Choose a folder for this note, or let TopNote choose").accessibilityLabel("Folder for this note: \(model.into ?? "automatic")")
     }
 
     private var videos: some View {
@@ -472,7 +472,7 @@ struct Writing: View {
         let z = model.zoom
         return VStack(alignment: .leading, spacing: 0) {
             Text("Write it messy, in Khmer or English.").frame(height: Page.rough.line * z)
-            Text("E&C Note sorts it into the right folder.").frame(height: Page.rough.line * z)
+            Text("TopNote sorts it into the right folder.").frame(height: Page.rough.line * z)
             Text("Type / for logins, search and more.").frame(height: Page.rough.line * z)
         }
         .font(Font(model.style.letters.font(Page.rough.size * z))).foregroundStyle(Color(Theme.soft).opacity(0.75))

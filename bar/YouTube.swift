@@ -57,7 +57,7 @@ final class Player: NSObject, ObservableObject {
             guard let self, mine == self.search else { return }
             self.looking = false
             self.account = reply?["account"] as? Bool ?? self.account
-            self.problem = reply == nil ? "E&C Note is not answering." : reply?["problem"] as? String ?? ""
+            self.problem = reply == nil ? "TopNote is not answering." : reply?["problem"] as? String ?? ""
             self.videos = (reply?["items"] as? [[String: Any]] ?? []).map(Video.init)
         }
     }

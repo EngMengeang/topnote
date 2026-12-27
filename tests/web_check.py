@@ -167,6 +167,8 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     check("saving it again makes no second login", "Account 2" not in (app.store.notes / "Work" / "Big plan" / "Big plan.txt").read_text(encoding="utf-8"))
     js("$('go').click()")
     check("a PDF is made and opened", until("!$('box').hidden", 20) and opened and opened[0].endswith("Big plan v1.pdf"))
+    if failed:
+        print("  the box:", js("return $('box').hidden + ' ' + $('box').textContent"), "status:", js("return $('status') ? $('status').textContent : ''"), "opened:", opened)
     js("$('box').hidden = true; $('new').click()")
     check("a new note is empty", until("!S.cur && !text()"))
     js("[...document.querySelectorAll('.list h4 button')][0].click()")
@@ -213,7 +215,7 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     check("closing the window saves the last words", "last words" in draft())
     page.goto(f"http://127.0.0.1:{web.server_port}/#secret")
     until("S.parts.length")
-    check("and they come back, as plain text", js("return text().includes('last words') && document.title === 'E&C Note'"))
+    check("and they come back, as plain text", js("return text().includes('last words') && document.title === 'TopNote'"))
     page.call("Emulation.setDeviceMetricsOverride", {"width": 640, "height": 480, "deviceScaleFactor": 1, "mobile": False})
     time.sleep(.2)
     check("fits a small window", js("return document.documentElement.scrollWidth <= innerWidth"))

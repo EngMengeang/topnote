@@ -1,4 +1,4 @@
-"""Starts the real E&C Note the way a person does, looks if it answers, and closes its window. Only for GitHub's test computers:
+"""Starts the real TopNote the way a person does, looks if it answers, and closes its window. Only for GitHub's test computers:
 it writes a .env file, so that no Google login is needed."""
 import os
 import subprocess
@@ -15,7 +15,7 @@ start = {"win32": ["cmd", "/c", "start.bat"], "darwin": [sys.executable, "teleno
 
 
 def windows():
-    """The ids of the browser windows this E&C Note opened."""
+    """The ids of the browser windows this TopNote opened."""
     if os.name == "nt":
         ask = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*window-profile*' -and $_.CommandLine -like '*--app=*' -and $_.Name -ne 'powershell.exe' } | ForEach-Object { $_.ProcessId }"
         found = subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True).stdout
@@ -32,7 +32,7 @@ for _ in range(60):
         break
     except OSError:
         time.sleep(0.5)
-assert "E&amp;C Note" in page, "it did not start"
+assert "TopNote" in page, "it did not start"
 print("it started")
 for _ in range(40):
     if windows():

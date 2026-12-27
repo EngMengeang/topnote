@@ -109,7 +109,7 @@ final class Edges: NSView {
         if !lit.isEmpty { draw(lit) }
     }
 
-    // macOS only lets the app in front change the pointer. E&C Note floats over other apps, so it asks to do it from behind too.
+    // macOS only lets the app in front change the pointer. TopNote floats over other apps, so it asks to do it from behind too.
     static func pointerFromBehind() {
         typealias Main = @convention(c) () -> Int32
         typealias Put = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32

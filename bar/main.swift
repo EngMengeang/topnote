@@ -1,4 +1,4 @@
-// E&C Note bar: a small pill at the top of the screen that opens into a page.
+// TopNote bar: a small pill at the top of the screen that opens into a page.
 import Carbon.HIToolbox
 import Combine
 import SwiftUI
@@ -137,12 +137,12 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func addMenu() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = Logo.menuIcon
         let menu = NSMenu()
         for (name, action) in [("Open or close (⌥Space)", #selector(toggle)), ("Settings… (⌘,)", #selector(settings)), ("Move back to the top", #selector(resetPosition)),
                                ("Bigger (⌘+)", #selector(bigger)), ("Smaller (⌘−)", #selector(smaller)),
-                               ("Normal size (⌘0)", #selector(normalSize)), ("Quit E&C Note", #selector(quit))] {
+                               ("Normal size (⌘0)", #selector(normalSize)), ("Quit TopNote", #selector(quit))] {
             let item = NSMenuItem(title: name, action: action, keyEquivalent: "")
             item.target = self
             menu.addItem(item)
@@ -236,7 +236,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // The logo stands free, just left of the bar or of the open window. On a full screen it is inside.
-    var room: CGFloat { 68 * model.zoom }
+    var room: CGFloat { 42 * model.zoom }
     func seat(_ frame: NSRect, open: Bool) -> NSRect {
         let z = model.zoom, middle = open ? frame.maxY - 27 * z : frame.midY
         return NSRect(x: (open && model.full ? frame.minX + 4 * z : frame.minX - room).rounded(), y: (middle - 25 * z).rounded(), width: room, height: (50 * z).rounded())
@@ -371,7 +371,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.canCreateDirectories = folders
         window.allowsMultipleSelection = false
         window.prompt = folders ? "Use this folder" : "Use this picture"
-        window.message = folders ? "Where should E&C Note keep your notes?" : "Choose a picture for the page"
+        window.message = folders ? "Where should TopNote keep your notes?" : "Choose a picture for the page"
         if !folders { window.allowedContentTypes = [.image] }
         window.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
         NSApp.activate(ignoringOtherApps: true)

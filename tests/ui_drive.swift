@@ -357,7 +357,7 @@ func drive(_ bar: Bar) {
             let usual = panel.frame, area = panel.screen!.visibleFrame, logo = bar.logo
             tap(panel.frame.width - 124); wait(0.6); shoot("full")
             check("one click fills the screen", model.full && panel.frame == area)
-            check("the logo is inside, at the top left", logo.frame.minX >= area.minX && logo.frame.maxX < area.minX + 90 && logo.frame.maxY <= area.maxY)
+            check("the logo is inside, at the top left", logo.frame.minX >= area.minX && logo.frame.maxX < area.minX + 60 && logo.frame.maxY <= area.maxY)
             type("full page"); check("you can type there", model.page.string == "full page")
             _ = bar.shortcut("\\"); wait(0.5); shoot("full-alone"); _ = bar.shortcut("\\"); wait(0.4)
             bar.remember(); bar.resized(); model.close(); wait(0.7)

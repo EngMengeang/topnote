@@ -267,16 +267,16 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         case .onTop:
             style.small = .onTop
             style.noteOnTop = true
-            status = "E&C Note stays above your other windows"
+            status = "TopNote stays above your other windows"
         case .behind:
             style.small = .behind
             style.noteOnTop = false
-            status = "Other windows can cover E&C Note now. ⌥ Space brings it back."
+            status = "Other windows can cover TopNote now. ⌥ Space brings it back."
         case .hidden:
             status = ""
             let known = UserDefaults.standard.bool(forKey: "knowsHiding")
             if known || working != nil { style.small = .hidden; close(); return }
-            message = Message(text: "Hide E&C Note? Only the small logo stays on your screen. Click it, or press ⌥ Space, to open E&C Note again.", buttons: [("Hide it", { [unowned self] in
+            message = Message(text: "Hide TopNote? Only the small logo stays on your screen. Click it, or press ⌥ Space, to open TopNote again.", buttons: [("Hide it", { [unowned self] in
                 UserDefaults.standard.set(true, forKey: "knowsHiding")
                 message = nil
                 style.small = .hidden
@@ -558,7 +558,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
             var said = talk[i]
             said.question = reply?["question"] as? String ?? words  // a password in it is hidden now
             said.answer = reply?["answer"] as? String
-            if said.answer == nil { said.failed = reply?["failed"] as? String ?? "E&C Note is not answering. Check that its window is still open." }
+            if said.answer == nil { said.failed = reply?["failed"] as? String ?? "TopNote is not answering. Check that its window is still open." }
             said.sources = (reply?["sources"] as? [[String: String]] ?? []).map { Said.Source(key: $0["key"] ?? "", title: $0["title"] ?? "") }
             talk[i] = said
             answered = !open || tab != .chat || listHidden
@@ -675,7 +675,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
                 sketch.news = new ? "The AI drew it. Tell it what to change, or change it yourself." : "The AI changed it. Undo brings yours back."
             } else {
                 sketch.asks = true
-                sketch.news = reply?["failed"] as? String ?? "E&C Note is not answering. Check that its window is still open."
+                sketch.news = reply?["failed"] as? String ?? "TopNote is not answering. Check that its window is still open."
             }
         }
     }
@@ -1173,7 +1173,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
                 let waiting = queue
                 queue = []
                 finish()
-                message = Message(text: "E&C Note is not answering. Check that its window is still open. Your text is still here.")
+                message = Message(text: "TopNote is not answering. Check that its window is still open. Your text is still here.")
                 failed()
                 waiting.forEach { $0.failed() }  // nothing that waited was saved either
             }

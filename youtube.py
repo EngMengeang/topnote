@@ -1,4 +1,4 @@
-"""Finds YouTube videos for the YouTube tab, with the Google login E&C Note already has. The bar plays them itself."""
+"""Finds YouTube videos for the YouTube tab, with the Google login TopNote already has. The bar plays them itself."""
 import json
 import re
 import time

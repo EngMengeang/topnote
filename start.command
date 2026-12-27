@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click to start E&C Note on a Mac.
+# Double-click to start TopNote on a Mac.
 cd "$(dirname "$0")" || exit 1
 command -v python3 >/dev/null || { echo "Install Python from python.org, then try again."; read -r; exit 1; }
 if xcode-select -p >/dev/null 2>&1; then
@@ -8,5 +8,5 @@ if xcode-select -p >/dev/null 2>&1; then
     swiftc -O bar/*.swift -o bar/telenote-bar && strip -x bar/telenote-bar
   fi
 fi
-# caffeinate keeps the Mac from sleeping on its own while E&C Note runs.
+# caffeinate keeps the Mac from sleeping on its own while TopNote runs.
 caffeinate -i python3 telenote.py

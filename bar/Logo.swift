@@ -1,4 +1,4 @@
-// The E&C Note brand in the app: the letters E&C, and the small green pencil that writes them.
+// The TopNote brand in the app: the T, and the small green pencil that writes it.
 // The outlines come from brand/make.py.
 import SwiftUI
 
@@ -46,10 +46,9 @@ enum Logo {
 
     // One colour, so macOS can make it fit a light or dark menu bar.
     static let menuIcon: NSImage = {
-        let scale = 11.5 / mark.size.height, wide = (mark.size.width * scale).rounded(.up)
-        let image = NSImage(size: NSSize(width: wide, height: 18), flipped: true) { _ in
-            let context = NSGraphicsContext.current!.cgContext
-            context.translateBy(x: 0, y: (18 - mark.size.height * scale) / 2)
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            let context = NSGraphicsContext.current!.cgContext, scale = 17 / max(mark.size.width, mark.size.height)
+            context.translateBy(x: (18 - mark.size.width * scale) / 2, y: (18 - mark.size.height * scale) / 2)
             context.scaleBy(x: scale, y: scale)
             context.addPath(mark.ink.cgPath)
             context.addPath(mark.pencil.cgPath)
@@ -57,13 +56,13 @@ enum Logo {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "E&C Note"
+        image.accessibilityDescription = "TopNote"
         return image
     }()
 }
 
-// The logo beside the bar. The pencil writes E&C, stroke by stroke, when E&C Note starts, opens or closes.
-// It scribbles while E&C Note works, and moves like grass in the wind now and then.
+// The logo beside the bar. The pencil writes the T, stroke by stroke, when TopNote starts, opens or closes.
+// It scribbles while TopNote works, and moves like grass in the wind now and then.
 struct LivingLogo: View {
     @ObservedObject var model: Model
     var toggle: () -> Void
@@ -81,17 +80,15 @@ struct LivingLogo: View {
     private static let clock = Timer.publish(every: 0.8, tolerance: 0.1, on: .main, in: .common).autoconnect()
     private static let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-    // The way the pencil goes: down the E, around the &, along the C, and to its place.
+    // The way the pencil goes: the top of the T from left to right, then the stem down to its foot.
     private static let way: Path = {
-        let w = Logo.mark.size.width, h = Logo.mark.size.height
-        let at = { (x: CGFloat, y: CGFloat) in CGPoint(x: x * w, y: y * h) }
         var p = Path()
-        p.move(to: at(0.20, 0.05))
-        p.addCurve(to: at(0.16, 0.95), control1: at(0.02, 0.10), control2: at(0.00, 0.95))
-        p.addCurve(to: at(0.42, 0.10), control1: at(0.34, 0.95), control2: at(0.26, 0.10))
-        p.addCurve(to: at(0.48, 0.95), control1: at(0.56, 0.10), control2: at(0.32, 0.95))
-        p.addCurve(to: at(0.80, 0.05), control1: at(0.62, 0.95), control2: at(0.56, 0.05))
-        p.addCurve(to: Logo.mark.tip, control1: at(0.70, 0.60), control2: at(0.74, 1.00))
+        p.move(to: CGPoint(x: 8, y: 236))
+        p.addCurve(to: CGPoint(x: 497, y: 106), control1: CGPoint(x: 127, y: 130), control2: CGPoint(x: 290, y: 100))
+        p.addCurve(to: CGPoint(x: 840, y: 12), control1: CGPoint(x: 640, y: 106), control2: CGPoint(x: 740, y: 86))
+        p.move(to: CGPoint(x: 500, y: 100))
+        p.addLine(to: CGPoint(x: 398, y: 640))
+        p.addQuadCurve(to: CGPoint(x: 540, y: 640), control: CGPoint(x: 400, y: 745))
         return p
     }()
 
@@ -147,8 +144,8 @@ struct LivingLogo: View {
         .onChange(of: model.open) { if !Self.still { beat.write += 1 } }
         .onHover { beat.over = $0; if $0 && !Self.still { beat.sway += 1 } }
         .onReceive(Self.clock) { _ in tick() }
-        .help(model.open ? "Close E&C Note (⌥ Space)" : "Open E&C Note (⌥ Space)")
-        .accessibilityElement(children: .ignore).accessibilityLabel("E&C Note").accessibilityAddTraits(.isButton).accessibilityAction { toggle() }
+        .help(model.open ? "Close TopNote (⌥ Space)" : "Open TopNote (⌥ Space)")
+        .accessibilityElement(children: .ignore).accessibilityLabel("TopNote").accessibilityAddTraits(.isButton).accessibilityAction { toggle() }
     }
 
     private func tick() {
@@ -159,7 +156,7 @@ struct LivingLogo: View {
     }
 
     private func drawing(_ write: Pose, x: CGFloat, turn: Double) -> some View {
-        let height = 21 * model.zoom, scale = height / Logo.mark.size.height, width = Logo.mark.size.width * scale
+        let height = 26 * model.zoom, scale = height / Logo.mark.size.height, width = Logo.mark.size.width * scale
         let fit = CGAffineTransform(scaleX: scale, y: scale), tip = Logo.mark.tip
         let now = Self.way.trimmedPath(from: 0, to: min(max(write.drawn, 0.001), 1)).currentPoint ?? tip
         let away = 1 - write.home
@@ -168,7 +165,7 @@ struct LivingLogo: View {
                 .fill(.white)
                 .mask {
                     if write.drawn < 1 {
-                        Self.way.applying(fit).trim(from: 0, to: write.drawn).stroke(style: StrokeStyle(lineWidth: 430 * scale, lineCap: .round, lineJoin: .round))
+                        Self.way.applying(fit).trim(from: 0, to: write.drawn).stroke(style: StrokeStyle(lineWidth: 150 * scale, lineCap: .round, lineJoin: .round))
                     } else { Rectangle().padding(-4) }
                 }
             Logo.mark.pencil.applying(fit).fill(Logo.green(dark: true))
@@ -183,7 +180,7 @@ struct LivingLogo: View {
 
 // The name in the small bar, without its pencil: that one is beside the bar.
 // A wave runs through it from left to right when it appears, and again every few seconds.
-// The Mac's own animation draws it, from a finished list of shapes, so E&C Note itself can rest meanwhile.
+// The Mac's own animation draws it, from a finished list of shapes, so TopNote itself can rest meanwhile.
 struct Name: View {
     var height: CGFloat
     var resting: Bool
@@ -262,7 +259,7 @@ struct Wave: Shape {
         let scale = all.height / Logo.name.size.height
         let still = Logo.name.ink.applying(CGAffineTransform(translationX: all.minX, y: all.minY).scaledBy(x: scale, y: scale))
         if passed <= 0 || passed >= 1 { return still }
-        let middle = -1 + 3 * passed, high = all.height * 0.35
+        let middle = -1 + 3 * passed, high = all.height * 0.2
         func lift(_ p: CGPoint) -> CGPoint {
             let away = (p.x - all.minX) / all.width - middle
             return CGPoint(x: p.x, y: p.y - high * cos(away * 8) * exp(-away * away * 5))

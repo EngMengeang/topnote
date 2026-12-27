@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>E&amp;C Note</title><link rel="icon" href="/icon.svg"><meta name="viewport" content="width=device-width">
+<!doctype html><html lang="en"><meta charset="utf-8"><title>TopNote</title><link rel="icon" href="/icon.svg"><meta name="viewport" content="width=device-width">
 <style>
 :root{--sheet:#fdf8ec;--side:#f5eedc;--rule:#e8dcbd;--ink:#1a1d29;--soft:#5b6172;--pick:#fff;--hover:#1a1d2910;--on:#fff;--good:#1a7f4b;--bad:#c0362c;--size:15px;color-scheme:light}
 :root[data-paper=White]{--sheet:#fff;--side:#f2f4f8;--rule:#dfe6f2}:root[data-paper=Mint]{--sheet:#f3faf5;--side:#e6f2ea;--rule:#cbe3d3}:root[data-paper=Sky]{--sheet:#f2f8fd;--side:#e4eef7;--rule:#c6dcee}
@@ -27,7 +27,7 @@ aside{width:310px;background:var(--side);display:flex;flex-direction:column;padd
 .draw .ask{display:flex;gap:6px;padding:0 8px 8px}
 @media(max-width:720px){aside{width:240px}header,footer{padding-left:14px;padding-right:14px}#page{padding:0 16px 40px}h1{margin:6px 16px}}
 </style>
-<main><header><img src="/icon.svg" alt="E&amp;C Note"><button id="where" class="soft"></button><span style="flex:1"></span><button id="draw" title="Draw a pipeline">Draw</button><button id="side" title="Show or hide the right side">Side</button><button id="gear">Settings</button></header>
+<main><header><img src="/icon.svg" alt="TopNote"><button id="where" class="soft"></button><span style="flex:1"></span><button id="draw" title="Draw a pipeline">Draw</button><button id="side" title="Show or hide the right side">Side</button><button id="gear">Settings</button></header>
 <h1 id="title" title="Click to rename"></h1><div id="page"></div><footer><span id="status" role="status"></span><button id="back" hidden>Bring the drawing back</button><button id="logins" hidden>Logins</button><button id="throw">Throw away</button><button id="go" class="main">Organize</button></footer></main>
 <aside><div class="tabs"><button data-tab="notes" class="on">Notes</button><button data-tab="chat">Chat</button><button data-tab="tube">YouTube</button></div>
 <div id="notes"><input class="field" id="find" placeholder="Search" type="search"><button class="row" id="new"><b>+ New note</b></button><div class="list" id="list"></div></div>
@@ -43,7 +43,7 @@ async function api(body,alive){const r=await fetch("/api",{method:"POST",keepali
 let line=Promise.resolve();  // one after the other, so your last words are saved first
 const send=body=>{const next=line.then(()=>api(body));line=next.catch(()=>{});return next};
 const status=t=>{$("status").textContent=t||""};
-const lost=()=>status("E&C Note is not running any more. Copy your text, then start it again.");
+const lost=()=>status("TopNote is not running any more. Copy your text, then start it again.");
 function ask(text,buttons=[],extra){const box=$("box"),row=mk("div",{className:"go"});for(const [name,act] of [...buttons,[buttons.length?"Close":"OK",null]])row.append(mk("button",{textContent:name,className:act&&name===buttons[0][0]?"main":"",onclick:()=>{box.hidden=true;act&&act()}}));box.replaceChildren(mk("div",{},text,...(extra?[extra]:[]),row));box.hidden=false;row.firstChild.focus()}
 $("box").onclick=e=>{if(e.target===$("box"))$("box").hidden=true};
 
@@ -55,7 +55,7 @@ function area(value){const a=mk("textarea",{value,spellcheck:false,rows:1});
  a.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing&&!e.ctrlKey&&!e.metaKey){const l=a.value.slice(0,a.selectionStart).split("\n").pop().trim();if(/^\/(private|pdf|find|end|cancel|help|folders)\b/i.test(l)){e.preventDefault();command(a,l)}else setTimeout(save)}
   const at=S.parts.findIndex(p=>p.area===a);if(e.key==="ArrowUp"&&a.selectionStart===0&&S.parts[at-2]){e.preventDefault();S.parts[at-2].area.focus()}if(e.key==="ArrowDown"&&a.selectionStart===a.value.length&&S.parts[at+2]){e.preventDefault();S.parts[at+2].area.focus()}};
  a.onblur=()=>save();a.onfocus=()=>{S.last=a;close()};return a}
-const hint=()=>{const a=S.parts[0].area;a.placeholder=S.cur||S.parts.length>1?"":"Write it messy, in Khmer or English.\nE&C Note sorts it into the right folder.\nType /private, /account or /find for more.";a.rows=a.value?1:3;if(!a.value&&a.placeholder)a.style.height="78px"};
+const hint=()=>{const a=S.parts[0].area;a.placeholder=S.cur||S.parts.length>1?"":"Write it messy, in Khmer or English.\nTopNote sorts it into the right folder.\nType /private, /account or /find for more.";a.rows=a.value?1:3;if(!a.value&&a.placeholder)a.style.height="78px"};
 async function show(body,focus=true){const r=await api({parts:body,open:S.cur||""});S.parts=r.parts.map(p=>p.drawing?{d:p.drawing}:{area:area(p.text)});paint();if(focus)S.parts[0].area.focus()}
 function paint(){const page=$("page"),top=page.scrollTop;page.className=S.cur?"note":"";for(const p of S.parts)if(p.d&&!p.box)p.box=mk("div",{className:"draw"});page.replaceChildren(...S.parts.map(p=>p.area||p.box));for(const p of S.parts)p.area?grow(p.area):draw(p);hint();page.scrollTop=top}
 $("page").onclick=e=>{if(e.target===$("page")){const a=S.parts[S.parts.length-1].area;a.focus();a.selectionStart=a.value.length}};
@@ -155,8 +155,8 @@ document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>tab(b.dataset.t
 $("ask").onkeydown=async e=>{if(e.key!=="Enter"||e.shiftKey||e.isComposing)return;e.preventDefault();const q=$("ask").value.trim();if(!q||S.asking)return;S.asking=true;$("ask").value="";const me=mk("div",{className:"said me",textContent:q}),it=mk("div",{className:"said soft",textContent:"Thinking..."});$("said").append(me,it);it.scrollIntoView();await save();
  const poll=setInterval(()=>api({poll:true}).then(r=>it.textContent=r.notice||"Thinking...").catch(()=>{}),1500);
  try{const r=await api({ask:{question:q,history:S.history.slice(-4),notes:$("mine").checked,open:S.cur||""}});clearInterval(poll);me.textContent=r.question||q;it.className="said";it.textContent=r.answer||r.failed;if(r.answer){S.history.push([r.question,r.answer]);const row=mk("div");for(const s of r.sources)row.append(mk("button",{textContent:s.title,onclick:()=>load(s.key)}));row.append(mk("button",{textContent:"Save as note",onclick:async e=>{e.target.disabled=true;update(await send({keep:{question:r.question,answer:r.answer,source:r.sources[0]?.key||""}}));status("Saved as a note")}}));it.append(row)}}
- catch{clearInterval(poll);it.textContent="E&C Note did not answer."}S.asking=false;it.scrollIntoView()};
-async function videos(wanted){const box=$("videos"),now=S.tube=(S.tube||0)+1;box.replaceChildren(mk("p",{className:"soft",textContent:"Loading..."}));if(wanted.do==="note"){await save();wanted.note=S.cur||""}const r=await api({youtube:wanted}).catch(()=>({items:[],problem:"E&C Note did not answer."}));if(now!==S.tube)return;
+ catch{clearInterval(poll);it.textContent="TopNote did not answer."}S.asking=false;it.scrollIntoView()};
+async function videos(wanted){const box=$("videos"),now=S.tube=(S.tube||0)+1;box.replaceChildren(mk("p",{className:"soft",textContent:"Loading..."}));if(wanted.do==="note"){await save();wanted.note=S.cur||""}const r=await api({youtube:wanted}).catch(()=>({items:[],problem:"TopNote did not answer."}));if(now!==S.tube)return;
  box.replaceChildren(...r.items.map(v=>mk("button",{className:"row"+(v.list?"":" video"),onclick:()=>v.list?videos({do:"list",id:v.id}):play(v)},...(v.list?[]:[mk("img",{src:`https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`,alt:"",loading:"lazy"})]),mk("span",{},v.title,mk("small",{textContent:[v.by,v.length].filter(Boolean).join(" · ")})))));if(!r.items.length)box.append(mk("p",{className:"soft",textContent:r.problem||"Nothing here."}))}
 const play=v=>$("screen").replaceChildren(mk("iframe",{src:`https://www.youtube.com/embed/${encodeURIComponent(v.id)}?autoplay=1`,allow:"autoplay; fullscreen; encrypted-media; picture-in-picture",allowFullscreen:true,title:v.title}));
 $("words").onkeydown=e=>{if(e.key==="Enter"&&$("words").value.trim())videos({do:"search",words:$("words").value.trim()})};document.querySelectorAll("[data-do]").forEach(b=>b.onclick=()=>videos({do:b.dataset.do}));

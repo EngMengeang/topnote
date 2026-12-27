@@ -236,7 +236,7 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
     var lost: (String, Layout?) -> Void = { _, _ in }  // a drawing left the page
     private var known: [(text: String, layout: Layout?)] = []
     private var typed = false  // the last change came from your keys
-    private var own = false    // this change comes from E&C Note
+    private var own = false    // this change comes from TopNote
     private var plain: [NSAttributedString.Key: Any] = [:]
 
     func put(_ text: String, _ range: NSRange) {

@@ -1,4 +1,4 @@
-# E&C Note: the full guide
+# TopNote: the full guide
 
 This describes the Mac bar. The window on Windows and Linux has the same notes, folders, drawings, chat, YouTube and PDFs,
 but no floating bar, no Option+Space and fewer looks. There, use Ctrl where this guide says Command.
@@ -7,8 +7,8 @@ but no floating bar, no Option+Space and fewer looks. There, use Ctrl where this
 - Three tabs on the right: Notes, Chat and YouTube (Command+1, 2, 3)
 - Chat answers from your notes and names the note it used. It never sends password files or notes saved with `/private`.
   "My notes" off: the AI gets only your question. The chat is not saved; "Save as note" keeps an answer.
-- YouTube: songs YouTube recommends to you, your liked videos and your playlists, with the Google login E&C Note already has.
-  Other videos come when you search. The video plays inside E&C Note, small in the tab or big on the page, and goes on when E&C Note is closed.
+- YouTube: songs YouTube recommends to you, your liked videos and your playlists, with the Google login TopNote already has.
+  Other videos come when you search. The video plays inside TopNote, small in the tab or big on the page, and goes on when TopNote is closed.
 - "For this note" finds videos about the note on the page. "Auto" does it by itself. The AI reads the note to choose the searches;
   logins and notes saved with `/private` are never sent.
 - Search looks inside your notes (Command+F). Sort the list by date or by folder.
@@ -30,10 +30,10 @@ but no floating bar, no Option+Space and fewer looks. There, use Ctrl where this
 - Resize it from any side or corner. Command+0 goes back to the normal size.
 - Commands: type `/` at the start of a line
 - On top, behind other windows, or hidden with only the logo left: the three buttons at the top left of the page.
-- Hide the black bar and keep only the logo: right-click it, or use Settings or the E&C logo in the menu bar. Click the logo or press Option+Space to open E&C Note.
+- Hide the black bar and keep only the logo: right-click it, or use Settings or the T in the menu bar. Click the logo or press Option+Space to open TopNote.
 - Settings: the gear, or Command+Comma. Ready-made looks, or Auto by the time of day; theme, page colour, your own picture, letters, PDFs, and where notes are saved.
   Choosing another folder moves everything there; old files go only after every copy is checked.
-- Notes: `<your folder>/Notes/<topic>/<note>/` (at first `Documents/EC Note`)
+- Notes: `<your folder>/Notes/<topic>/<note>/` (at first `Documents/TopNote`)
 - Passwords: `<your folder>/Passnotes/<topic>/<note>/<topic>_pass.txt`
 - A note's PDF shows its real logins. The AI never gets the PDF or the password files.
 - AI: Google AI Mode in Chrome. Sign in once; delete `chrome-profile/signed-in` to sign in again.

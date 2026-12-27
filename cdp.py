@@ -1,4 +1,4 @@
-"""Talks to Chrome (or Edge, Chromium, Brave) directly, with nothing to install. Only what E&C Note needs:
+"""Talks to Chrome (or Edge, Chromium, Brave) directly, with nothing to install. Only what TopNote needs:
 open a page, read it, type into it, print a PDF. https://chromedevtools.github.io/devtools-protocol/"""
 import base64
 import json
@@ -47,7 +47,7 @@ class Socket:
                            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
         if b" 101 " not in self.file.readline():
             self.close()
-            raise CDPError("this is not the browser E&C Note started")
+            raise CDPError("this is not the browser TopNote started")
         while self.file.readline().strip():
             pass
 

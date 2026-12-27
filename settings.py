@@ -12,8 +12,9 @@ elif os.name == "nt":
 else:
     PLACE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 FILE = PLACE / "telenote" / "settings.json"
-OLD = Path.home() / "Documents" / "telenotepersonal_bot"  # from before the app was called E&C Note
-DEFAULTS = {"folder": str(OLD if OLD.is_dir() else Path.home() / "Documents" / "EC Note"), "pdf_logins": True}
+DOCUMENTS = Path.home() / "Documents"
+OLD = [DOCUMENTS / "telenotepersonal_bot", DOCUMENTS / "EC Note"]  # from before the app was called TopNote
+DEFAULTS = {"folder": str(next((p for p in OLD if p.is_dir()), DOCUMENTS / "TopNote")), "pdf_logins": True}
 
 
 class Settings:

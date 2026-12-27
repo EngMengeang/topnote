@@ -10,7 +10,7 @@ WEB = Path(__file__).resolve().parent / "web"
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml")}
 RULES = ("default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
          "img-src 'self' https://i.ytimg.com; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-PORT = 8765  # a fixed number, so a second copy of E&C Note cannot start
+PORT = 8765  # a fixed number, so a second copy of TopNote cannot start
 
 
 def make_server(app, token, port=PORT):

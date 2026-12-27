@@ -1,4 +1,4 @@
-"""E&C Note: a note bar. This starts the local server, and the bar (Mac) or the window (Windows, Linux)."""
+"""TopNote: a note bar. This starts the local server, and the bar (Mac) or the window (Windows, Linux)."""
 import os
 import secrets
 import subprocess
@@ -30,14 +30,14 @@ def load_env():
 def tell(text):
     """Say it where the user sees it, even without a terminal."""
     if sys.platform == "darwin":
-        subprocess.run(["osascript", "-e", "on run a", "-e", 'display alert "E&C Note" message (item 1 of a)', "-e", "end run", text], capture_output=True)
+        subprocess.run(["osascript", "-e", "on run a", "-e", 'display alert "TopNote" message (item 1 of a)', "-e", "end run", text], capture_output=True)
     elif os.name == "nt":
         import ctypes
-        ctypes.windll.user32.MessageBoxW(0, text, "E&C Note", 0)
+        ctypes.windll.user32.MessageBoxW(0, text, "TopNote", 0)
 
 
 def window(address, token):
-    """E&C Note in a window of the browser this computer has, without tabs or an address line."""
+    """TopNote in a window of the browser this computer has, without tabs or an address line."""
     profile = HERE / "window-profile"
     subprocess.run([cdp.find_browser(), f"--app={address}#{token}", f"--user-data-dir={profile}", "--window-size=1060,700", "--no-first-run",
                     "--no-default-browser-check", "--disable-extensions", "--disable-component-update", "--disable-background-networking",
@@ -52,22 +52,22 @@ def main():
     env = load_env()
     chrome_engine.close_leftover()
     if not cdp.find_browser():
-        tell("E&C Note needs Google Chrome. Install it from google.com/chrome, then start E&C Note again.")
-        sys.exit("Install Google Chrome first, then start E&C Note again.")
+        tell("TopNote needs Google Chrome. Install it from google.com/chrome, then start TopNote again.")
+        sys.exit("Install Google Chrome first, then start TopNote again.")
     if not env.get("GEMINI_API_KEY"):
         chrome_engine.sign_in()
     settings = Settings(FILE)
     folder = Path(settings["folder"])
     if FILE.exists() and not folder.is_dir():  # e.g. on a drive that is not connected: never start an empty copy
-        text = f"E&C Note can't find your notes folder:\n{folder}\n\nIf it is on another drive, connect it and start E&C Note again."
+        text = f"TopNote can't find your notes folder:\n{folder}\n\nIf it is on another drive, connect it and start TopNote again."
         tell(text)
         sys.exit(text)
     app = App(Store(folder), env, settings)
     token = secrets.token_urlsafe(32)  # only the bar gets this
     address = server.start_in_background(app, token)
     if not address:
-        sys.exit("Close the other E&C Note window first, then start again.")
-    print("E&C Note is running. " + ("Click the pill at the top of your screen, or press Option+Space." if bar else "Close its window to stop.")
+        sys.exit("Close the other TopNote window first, then start again.")
+    print("TopNote is running. " + ("Click the pill at the top of your screen, or press Option+Space." if bar else "Close its window to stop.")
           + f"\nNotes are in {folder}\nKeep this window open.")
     if not bar:
         window(address, token)

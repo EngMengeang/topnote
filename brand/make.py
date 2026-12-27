@@ -1,4 +1,4 @@
-"""Draws every E&C Note logo file, and bar/LogoPaths.swift, from the outlines in shapes.json:
+"""Draws every TopNote logo file, and bar/LogoPaths.swift, from the outlines in shapes.json:
 python3 brand/make.py
 The letters start from Cormorant Garamond (SIL Open Font License) and were redrawn by hand."""
 import base64
@@ -30,22 +30,22 @@ def svg(kind, ink, shadow=0.0, back=None, pad=60, pencil=None, key="a"):
     body, w, h = drawing(kind, ink, key, shadow, pencil)
     box = (-pad, -pad, w + 2 * pad, h + 2 * pad)
     fill = f'<rect x="{box[0]}" y="{box[1]}" width="{box[2]}" height="{box[3]}" fill="{back}"/>' if back else ""
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{" ".join(f"{v:g}" for v in box)}"><title>E&amp;C Note</title>{fill}{body}</svg>'
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{" ".join(f"{v:g}" for v in box)}"><title>TopNote</title>{fill}{body}</svg>'
 
 
 def icon(small=False):
-    """The small one is for 32 pixels and less: only E, C and the pencil, thicker, on a deeper milk."""
-    body, w, h = drawing("tile" if small else "mark", WHITE, "i", 2.6 if small else 2.1)
-    k = (740 if small else 690) / w
-    top, low = ("#e0d0a6", "#c6b17f") if small else ("#ecdfbf", "#d6c498")
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><title>E&amp;C Note</title><defs><linearGradient id="m" x1="0" y1="0" x2="0" y2="1">'
+    """The small one is for 32 pixels and less: thicker strokes, a deeper milk and less empty space."""
+    body, w, h = drawing("markSmall" if small else "mark", WHITE, "i", 2.6 if small else 2.1)
+    k = (690 if small else 610) / w
+    top, low = ("#e8dbb9", "#d2c096") if small else ("#f0e5cb", "#dccca6")
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><title>TopNote</title><defs><linearGradient id="m" x1="0" y1="0" x2="0" y2="1">'
             f'<stop stop-color="{top}"/><stop offset="1" stop-color="{low}"/></linearGradient></defs><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#m)"/>'
-            f'<g transform="translate({512 - w * k / 2:.1f} {512 - h * k / 2:.1f}) scale({k:.4f})">{body}</g></svg>')
+            f'<g transform="translate({512 - w * k / 2 + 4:.1f} {512 - h * k / 2:.1f}) scale({k:.4f})">{body}</g></svg>')
 
 
 def swift():
     lines = ["// Made by brand/make.py from brand/shapes.json. Do not edit by hand.", "import Foundation", "", "enum LogoPaths {"]
-    for kind in ["markSmall", "nameSmall"]:  # E&C, and the name in the small bar
+    for kind in ["markSmall", "nameSmall"]:  # the T, and the name in the small bar
         s = SHAPES[kind]
         lines += [f"    static let {kind}Size = CGSize(width: {s['size'][0]}, height: {s['size'][1]})",
                   f'    static let {kind}Ink = "{s["ink"]}"', f'    static let {kind}Pencil = "{s["pencil"]}"']

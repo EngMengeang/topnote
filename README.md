@@ -1,9 +1,9 @@
-<p align="center"><img src="docs/logo.png" width="420" alt="E&C Note"></p>
+<p align="center"><img src="docs/logo.png" width="420" alt="TopNote"></p>
 
-**E&C means easy and convenient.** Write messy notes in Khmer or English. E&C Note organizes them, puts them in the right
+Write messy notes in Khmer or English. TopNote organizes them, puts them in the right
 folder, and makes a clean PDF when you want one. It works on Mac, Windows and Linux.
 
-![E&C Note on a Mac](docs/mac.png)
+![TopNote on a Mac](docs/mac.png)
 
 ## What it does
 
@@ -27,23 +27,23 @@ You need three free programs:
 Then open **Terminal** (Mac, Linux) or **Command Prompt** (Windows) and paste:
 
 ```
-git clone https://github.com/EngMengeang/ec-note.git
-cd ec-note
+git clone https://github.com/EngMengeang/topnote.git
+cd topnote
 ```
 
 ## Start
 
 | | Do this |
 |---|---|
-| **Mac** | Double-click `start.command` in the `ec-note` folder. The first start takes about a minute. |
-| **Windows** | Double-click `start.bat` in the `ec-note` folder. |
-| **Linux** | Type `sh start.sh` in the `ec-note` folder. |
+| **Mac** | Double-click `start.command` in the `topnote` folder. The first start takes about a minute. |
+| **Windows** | Double-click `start.bat` in the `topnote` folder. |
+| **Linux** | Type `sh start.sh` in the `topnote` folder. |
 
 **The first time,** Chrome opens so you can sign in to Google. Sign in, go back to the text window, and press Return (Enter).
-Keep that text window open while you use E&C Note.
+Keep that text window open while you use TopNote.
 
 On a Mac, a small black bar appears at the top of the screen. Click it, or press **Option+Space**.
-On Windows and Linux, E&C Note opens in its own window.
+On Windows and Linux, TopNote opens in its own window.
 
 ## Use it
 
@@ -64,17 +64,17 @@ Useful commands, typed at the start of a line:
 
 Everything else is in the [full guide](docs/GUIDE.md).
 
-![E&C Note on Windows and Linux](docs/window.png)
+![TopNote on Windows and Linux](docs/window.png)
 
 ## Update
 
-In the `ec-note` folder, type `git pull`, then start E&C Note again. Your notes are not in that folder, so they are safe.
+In the `topnote` folder, type `git pull`, then start TopNote again. Your notes are not in that folder, so they are safe.
 
 ## Your notes and your privacy
 
-- Notes are ordinary text files on your computer, in `Documents/EC Note`. You can choose another folder in Settings.
+- Notes are ordinary text files on your computer, in `Documents/TopNote`. You can choose another folder in Settings.
 - When you use the AI, the text of that note or question is sent to Google. Notes saved with `/private` and password files are not.
-- E&C Note also looks for passwords in ordinary text and hides them, but it can miss one. Use `/account` for logins.
+- TopNote also looks for passwords in ordinary text and hides them, but it can miss one. Use `/account` for logins.
 - Password files are plain text on your computer, not encrypted. A note's PDF shows its logins unless you turn that off in Settings.
 - **Never share your `chrome-profile` folder.** It holds your Google login.
 
@@ -82,12 +82,12 @@ In the `ec-note` folder, type `git pull`, then start E&C Note again. Your notes 
 
 | Problem | Do this |
 |---|---|
-| Google asks if you are human | Tick the box in the Chrome window. E&C Note goes on by itself. |
-| "Close the other E&C Note window first" | It is already running. Close it, then start again. |
+| Google asks if you are human | Tick the box in the Chrome window. TopNote goes on by itself. |
+| "Close the other TopNote window first" | It is already running. Close it, then start again. |
 | Windows says it can't find Python | Install Python again and tick **Add python.exe to PATH**. |
 | The Mac shows a window, not the black bar | Type `xcode-select --install` in Terminal, then start again. |
 | The Mac blocks `start.command` | System Settings, Privacy & Security, **Open Anyway** |
-| Google blocks the AI often | Use your own [Gemini API key](https://aistudio.google.com/apikey): make a file called `.env` in the `ec-note` folder with the line `GEMINI_API_KEY=your key` |
+| Google blocks the AI often | Use your own [Gemini API key](https://aistudio.google.com/apikey): make a file called `.env` in the `topnote` folder with the line `GEMINI_API_KEY=your key` |
 
 The AI normally works through Google's own website in Chrome, so it can stop working when Google changes that page.
 

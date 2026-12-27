@@ -1,4 +1,4 @@
-"""Move everything E&C Note saved to another folder. Old files go only after every copy is checked."""
+"""Move everything TopNote saved to another folder. Old files go only after every copy is checked."""
 import filecmp
 import os
 import shutil
@@ -23,7 +23,7 @@ def _things(folder):
 
 
 def plan(old, chosen):
-    """The folder that will be used. A folder with other things in it gets its own "EC Note" folder inside."""
+    """The folder that will be used. A folder with other things in it gets its own "TopNote" folder inside."""
     old, chosen = Path(old).resolve(), Path(chosen)
     if not chosen.is_absolute() or not chosen.is_dir():
         raise MoveError("I can't find that folder. Choose another one.")
@@ -32,13 +32,13 @@ def plan(old, chosen):
         if chosen == old:
             raise MoveError("Your notes are already in that folder.")
         shared = chosen == Path.home() or os.path.ismount(chosen) or _things(chosen)
-        target = chosen / "EC Note" if shared else chosen
+        target = chosen / "TopNote" if shared else chosen
         if target == old:
             raise MoveError("Your notes are already in that folder.")
         if target.is_relative_to(old):
             raise MoveError("That folder is inside the one you use now. Choose one outside it.")
         if target.is_relative_to(CODE):
-            raise MoveError("That is where the E&C Note program lives. Choose another folder, "
+            raise MoveError("That is where the TopNote program lives. Choose another folder, "
                             "so your notes are never shared with the program.")
         if "(" in str(target) or ")" in str(target):
             raise MoveError("Choose a folder without ( or ) in its name or path. The links to your logins need that.")

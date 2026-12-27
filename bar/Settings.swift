@@ -234,7 +234,7 @@ struct SettingsPage: View {
                     }
                     .font(.system(size: 13 * z))
                     HStack(spacing: 8 * z) {
-                        Button("Move…") { model.chooseFolder() }.buttonStyle(Push(kind: .soft, z: z)).help("Choose another folder. E&C Note moves your notes, PDFs and password files there.")
+                        Button("Move…") { model.chooseFolder() }.buttonStyle(Push(kind: .soft, z: z)).help("Choose another folder. TopNote moves your notes, PDFs and password files there.")
                         Button("Show in Finder") { model.openFile(model.folder) }.buttonStyle(Push(kind: .quiet, z: z))
                     }
                 }
@@ -242,7 +242,7 @@ struct SettingsPage: View {
                 toggle("Suggest videos for my note", "Google reads the note, never logins or /private notes.", model.autoSuggest, z) { model.autoSuggest.toggle() }
                 title("Screen", z).padding(.top, 12 * z)
                 row("Small bar", z) { choice(Small.allCases, style.small, z) { style.small = $0 } }
-                    .help("When E&C Note is closed: above every window, behind them, or only the logo.")
+                    .help("When TopNote is closed: above every window, behind them, or only the logo.")
                 toggle("Keep open notes on top", "", style.noteOnTop, z) { style.noteOnTop.toggle() }
                 title("PDFs", z).padding(.top, 12 * z)
                 toggle("Open when ready", "", style.openPDF, z) { style.openPDF.toggle() }
@@ -446,7 +446,7 @@ struct Ruling: Shape {
     }
 }
 
-// A small E&C Note in the look you point at: a messy page, a finished note and the notes list.
+// A small TopNote in the look you point at: a messy page, a finished note and the notes list.
 struct Preview: View {
     var ready: Ready
     var picture: NSImage?

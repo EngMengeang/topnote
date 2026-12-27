@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chrome_engine
 import youtube
 import gemini
+import move
 import net
 import notes as library
 import pdf
@@ -331,7 +332,7 @@ class Renaming(unittest.TestCase):
         files = self.all()
         text = files[f"Notes/My Work/{new}/{new}.txt"].decode()
         self.assertTrue(text.startswith(f"{new}\nDate: "))
-        self.assertIn(f"my_work_pass.txt (folder {self.root.as_posix()}/Passnotes/My Work/{new})", text)
+        self.assertIn(f"my_work_pass.txt (folder {move.shown(self.root)}/Passnotes/My Work/{new})", text)
         self.assertIn(f"Notes/My Work/{new}/{new} v1.pdf", files)
         self.assertIn(b"Lion55", files[f"Passnotes/My Work/{new}/my_work_pass.txt"])
         self.assertFalse([f for f in files if "/Plan/" in f and "My Work" in f])
@@ -349,7 +350,7 @@ class Renaming(unittest.TestCase):
         text = files["Notes/Job/Plan/Plan.txt"].decode()
         self.assertIn("\nTopic: Job\n----", text)
         self.assertIn("\n\nTopic: My Work\n", text)  # what you wrote yourself stays
-        self.assertIn(f"job_pass.txt (folder {self.root}/Passnotes/Job/Plan)", text)
+        self.assertIn(f"job_pass.txt (folder {move.shown(self.root)}/Passnotes/Job/Plan)", text)
         self.assertIn(b"Lion55", files["Passnotes/Job/Plan/job_pass.txt"])
         self.assertFalse([f for f in files if "My Work" in f])
         self.assertEqual({n["topic"] for n in reply["notes"]}, {"Job", "Exams"})
@@ -823,8 +824,8 @@ class Moving(Base):
         self.assertFalse(self.old.exists())
         self.assertEqual(result["notes"], listed)  # same notes, same keys
         moved = self.new / "Notes/Work/Plan (2)/Plan (2).txt"
-        self.assertIn(f"(folder {self.new.as_posix()}/Passnotes/Work/Plan (2))", moved.read_text(encoding="utf-8"))
-        self.assertNotIn(self.old.as_posix(), moved.read_text(encoding="utf-8"))
+        self.assertIn(f"(folder {move.shown(self.new)}/Passnotes/Work/Plan (2))", moved.read_text(encoding="utf-8"))
+        self.assertNotIn(move.shown(self.old), moved.read_text(encoding="utf-8"))
         self.assertEqual(moved.stat().st_mtime, 1000)
         if os.name != "nt":
             self.assertEqual((self.new / "Passnotes/Work/Plan (2)/work_pass.txt").stat().st_mode & 0o777, 0o600)
@@ -835,22 +836,22 @@ class Moving(Base):
     def test_a_folder_reached_through_a_link(self):
         link = self.new / "link"
         link.symlink_to(self.old)
-        self.note.write_text(self.note.read_text(encoding="utf-8").replace(self.old.as_posix(), link.as_posix()), encoding="utf-8")
+        self.note.write_text(self.note.read_text(encoding="utf-8").replace(move.shown(self.old), move.shown(link)), encoding="utf-8")
         self.app.store = Store(link)
         (self.new / "n").mkdir()
         self.go(self.new / "n")
         text = (self.new / "n/Notes/Work/Plan (2)/Plan (2).txt").read_text(encoding="utf-8")
-        self.assertIn(f"(folder {self.new.as_posix()}/n/Passnotes/", text)
+        self.assertIn(f"(folder {move.shown(self.new)}/n/Passnotes/", text)
 
     def test_a_used_folder_gets_its_own_folder_inside(self):
         (self.new / "photo.jpg").write_text("mine")
-        self.assertEqual(self.go(self.new)["moved"], str(self.new / "EC Note"))
+        self.assertEqual(self.go(self.new)["moved"], str(self.new / "TopNote"))
         self.assertEqual((self.new / "photo.jpg").read_text(), "mine")
 
     def test_bad_places_are_refused(self):
         (self.new / "a").mkdir()
-        (self.new / "a" / "EC Note").mkdir()
-        (self.new / "a" / "EC Note" / "mine.txt").write_text("mine")
+        (self.new / "a" / "TopNote").mkdir()
+        (self.new / "a" / "TopNote" / "mine.txt").write_text("mine")
         (self.new / "b (1)").mkdir()
         before = self.all(self.old)
         for place in [self.old, self.old / "Notes", self.new / "a", self.new / "b (1)", self.new / "missing", Path(core_folder), "relative"]:
@@ -858,7 +859,7 @@ class Moving(Base):
             self.assertNotIn("moved", result, place)
             self.assertTrue(result["message"], place)
         self.assertEqual(self.all(self.old), before)
-        self.assertEqual((self.new / "a" / "EC Note" / "mine.txt").read_text(), "mine")
+        self.assertEqual((self.new / "a" / "TopNote" / "mine.txt").read_text(), "mine")
 
     def test_a_failure_leaves_the_old_folder_complete(self):
         before = self.all(self.old)
@@ -882,7 +883,7 @@ class Moving(Base):
         self.assertEqual(Settings(file)["folder"], "/somewhere")
         self.assertTrue(Settings(file)["pdf_logins"])
         file.write_text('{"folder": 5, "pdf_logins": "x"')
-        self.assertTrue(Settings(file)["folder"].endswith(("telenotepersonal_bot", "EC Note")))
+        self.assertTrue(Settings(file)["folder"].endswith(("telenotepersonal_bot", "EC Note", "TopNote")))
 
 
 if __name__ == "__main__":

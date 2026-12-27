@@ -1,11 +1,11 @@
-// YouTube's own player, inside E&C Note. It goes on playing when you can't see it.
+// YouTube's own player, inside TopNote. It goes on playing when you can't see it.
 import SwiftUI
 import WebKit
 
 final class Screen: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     var heard: (String, Int) -> Void = { _, _ in }
     private(set) var web: WKWebView?
-    private var awake: NSObjectProtocol?  // while a video is there, the Mac must not slow E&C Note down
+    private var awake: NSObjectProtocol?  // while a video is there, the Mac must not slow TopNote down
     private var ready = false, first: (id: String, volume: Int)?
     #if UITEST
     var log: [String] = []  // tests ask YouTube nothing
@@ -35,7 +35,7 @@ final class Screen: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUI
         guard web == nil else { return }
         let settings = WKWebViewConfiguration()
         settings.mediaTypesRequiringUserActionForPlayback = []
-        settings.preferences.inactiveSchedulingPolicy = .none  // the next song starts on time, also when E&C Note is closed
+        settings.preferences.inactiveSchedulingPolicy = .none  // the next song starts on time, also when TopNote is closed
         settings.websiteDataStore = .nonPersistent()  // leaves nothing on your Mac
         settings.userContentController.add(Ear(self), name: "telenote")
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 320, height: 180), configuration: settings)

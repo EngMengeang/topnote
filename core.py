@@ -246,7 +246,7 @@ class App:
         self.saved(reply, self.store.save_note(topic, name, title, body), [])
 
     def open_file(self, path):
-        """Open a PDF or password file in its own program. Only files E&C Note made."""
+        """Open a PDF or password file in its own program. Only files TopNote made."""
         file = Path(path).resolve()
         if not file.is_relative_to(self.store.root.resolve()) or not file.is_file() or not (file.suffix == ".pdf" or file.name.endswith("_pass.txt")):
             return False

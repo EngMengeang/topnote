@@ -26,7 +26,7 @@ SIGNED_IN = PROFILE / "signed-in"
 
 
 def close_leftover():
-    """Close E&C Note's own Chrome if an earlier run left it open. Other Chrome windows are not touched."""
+    """Close TopNote's own Chrome if an earlier run left it open. Other Chrome windows are not touched."""
     if os.name == "nt":  # no lock file to read there: ask the browser itself
         try:
             left = cdp.Browser(PROFILE)
@@ -81,13 +81,13 @@ def _start():
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not cdp.wait_for_port(PROFILE, proc):
         proc.terminate()
-        raise net.NetError("Chrome did not start. Close other E&C Note Chrome windows.")
+        raise net.NetError("Chrome did not start. Close other TopNote Chrome windows.")
     return proc
 
 
 @contextmanager
 def chrome_page():
-    """A page in E&C Note's own Chrome. The AI and YouTube share it. It closes when nobody needs it for a while."""
+    """A page in TopNote's own Chrome. The AI and YouTube share it. It closes when nobody needs it for a while."""
     global _users, _proc, _rest
     with _door:
         if _proc is None or _proc.poll() is not None:

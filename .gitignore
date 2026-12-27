@@ -8,6 +8,6 @@ window-profile/
 .DS_Store
 old-ui/
 brand/ideas/
-brand/old-telenote/
+brand/old-*/
 *.saving
 bar/.new
