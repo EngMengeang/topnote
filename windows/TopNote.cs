@@ -140,6 +140,12 @@ class Window : Form
         Load += (a, b) => Start();
     }
 
+    static void Step(string name)  // how long each part of starting takes, only for the test
+    {
+        if (Environment.GetEnvironmentVariable("TOPNOTE_TEST") != "1") return;
+        lock (typeof(Window)) File.AppendAllText(Path.Combine(Program.Data, "steps.txt"), name + " " + (int)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds + "; ");
+    }
+
     static string NewToken()
     {
         var bytes = new byte[32];
@@ -184,11 +190,14 @@ class Window : Form
         try
         {
             IntPtr me = Handle;
+            Step("\nwindow");
             var ready = Task.Run(() => Engine(me));  // both at the same time
             var how = new CoreWebView2EnvironmentOptions();
             if (Environment.GetEnvironmentVariable("TOPNOTE_TEST") == "1") how.AdditionalBrowserArguments = "--remote-debugging-port=0";  // tests/app_check.py looks inside
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "window"), how);
+            Step("environment");
             await view.EnsureCoreWebView2Async(env);
+            Step("view");
             var web = view.CoreWebView2;
             web.Settings.IsStatusBarEnabled = false;
             web.Settings.AreDefaultContextMenusEnabled = true;
@@ -204,7 +213,7 @@ class Window : Form
             string address = await ready;
             if (closing) return;
             if (address == null) { Trouble(trouble ?? "TopNote did not start. Restart the computer, then try again."); return; }
-            web.DOMContentLoaded += (a, e) => { if (!shown) { shown = true; view.Visible = true; view.Focus(); BackgroundImage = null; } };
+            web.DOMContentLoaded += (a, e) => { if (!shown) { Step("page"); shown = true; view.Visible = true; view.Focus(); BackgroundImage = null; } };
             web.Navigate(address + "#" + token);
         }
         catch (WebView2RuntimeNotFoundException)
@@ -243,7 +252,7 @@ class Window : Form
         p.OutputDataReceived += (a, e) =>
         {
             if (e.Data == null) { first.TrySetResult(null); return; }
-            if (e.Data.StartsWith("ready ")) first.TrySetResult(e.Data.Substring(6));
+            if (e.Data.StartsWith("ready ")) { Step("engine"); first.TrySetResult(e.Data.Substring(6)); }
             else if (e.Data.StartsWith("problem ")) { trouble = e.Data.Substring(8).Replace("\\n", "\n"); first.TrySetResult(null); }
         };
         p.ErrorDataReceived += (a, e) => { if (e.Data != null) try { File.AppendAllText(log, e.Data + "\r\n"); } catch (IOException) { } };

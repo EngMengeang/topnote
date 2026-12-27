@@ -123,6 +123,13 @@ for n in range(4):
 for name, runs in times.items():
     print("TIME", name, " | ".join(f"window {a:.1f}s, ready {b:.1f}s" for a, b in runs), flush=True)
 
+print("STEPS (ms)", (DATA / "steps.txt").read_text(), flush=True)
+probe = "import time,sys; t=time.perf_counter(); sys.path.insert(0, r'%s'); import telenote; print('IMPORTS', round((time.perf_counter()-t)*1000), 'ms')" % (APP.parent / "app")
+for n in range(2):
+    t = time.monotonic()
+    out = subprocess.run([str(APP.parent / "python" / "python.exe"), "-X", "importtime", "-c", probe], capture_output=True, text=True)
+    print(out.stdout.strip(), "whole", round((time.monotonic() - t) * 1000), "ms")
+print("\n".join(sorted(out.stderr.splitlines()[1:], key=lambda x: -int(x.split("|")[0].split(":")[1]))[:12]))
 js = lambda code: page.evaluate(f"() => {{ {code} }}")
 shoot("app-open.png")
 check("no black window", not user.IsWindowVisible(user.FindWindowW("ConsoleWindowClass", None)) or "python" not in subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-Process python -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0).Name"], capture_output=True, text=True).stdout)
