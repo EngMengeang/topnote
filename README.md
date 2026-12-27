@@ -5,6 +5,14 @@ folder, and makes a clean PDF when you want one. It works on Mac, Windows and Li
 
 ![TopNote on a Mac](docs/mac.png)
 
+## Watch the video
+
+[![Watch the TopNote video on YouTube](docs/video.jpg)](https://youtu.be/FZsExJ3scO8)
+
+[What TopNote does, how to install it and how to use it](https://youtu.be/FZsExJ3scO8), in 3 minutes. It opens to everyone on 28 December 2026 at 7:00 PM, Cambodia time.
+
+This is version 1. It works best on Mac. On Windows you may see some small issues.
+
 ## What it does
 
 - **Organizes messy notes.** Write anything, click **Organize**, and the AI gives it a title, a summary, action items and a folder.
