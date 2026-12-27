@@ -36,7 +36,7 @@ def until(test, seconds=20):
         try:
             if test():
                 return True
-        except (OSError, ValueError, cdp.CDPError):
+        except (OSError, ValueError, StopIteration, cdp.CDPError):
             pass
         time.sleep(0.03)
     return False
