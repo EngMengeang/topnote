@@ -28,4 +28,5 @@ Source: "..\build\TopNote\*"; DestDir: "{app}"; Flags: recursesubdirs ignorevers
 Name: "{autoprograms}\TopNote"; Filename: "{app}\TopNote.exe"
 Name: "{autodesktop}\TopNote"; Filename: "{app}\TopNote.exe"
 [Run]
+Filename: "{app}\TopNote.exe"; Parameters: "--prepare"; StatusMsg: "Getting TopNote ready..."; Flags: runhidden
 Filename: "{app}\TopNote.exe"; Description: "Open TopNote"; Flags: nowait postinstall skipifsilent

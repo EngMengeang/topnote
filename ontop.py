@@ -12,7 +12,6 @@ def put(on):
     user = ctypes.WinDLL("user32")
     user.FindWindowW.restype = wintypes.HWND
     user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
-    app = os.environ.get("TOPNOTE_WINDOW")  # the Windows app says which window is its own
-    window = int(app) if app else user.FindWindowW("Chrome_WidgetWin_1", "TopNote")
+    window = user.FindWindowW(None if os.environ.get("TOPNOTE_APP") else "Chrome_WidgetWin_1", "TopNote")
     # -1 is above all, -2 is like other windows; 0x13: do not move, resize or activate it
     return bool(window and user.SetWindowPos(window, wintypes.HWND(-1 if on else -2), 0, 0, 0, 0, 0x13))

@@ -30,6 +30,11 @@ static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         if (args.Length == 3 && args[0] == "--pick-folder") return PickFolder(args[1], args[2]);
+        if (args.Length == 1 && args[0] == "--prepare")  // the installer does the slow first time, so you don't wait for it
+        {
+            Application.Run(new Prepare());
+            return 0;
+        }
         bool first;
         using (var one = new Mutex(true, "TopNote.app.one", out first))
         using (var call = new EventWaitHandle(false, EventResetMode.AutoReset, "TopNote.app.show"))
@@ -113,11 +118,50 @@ static class Folders
     }
 }
 
+// Makes everything ready once, without showing anything.
+class Prepare : ApplicationContext
+{
+    public Prepare()
+    {
+        var wake = new System.Windows.Forms.Timer { Interval = 1, Enabled = true };
+        wake.Tick += async (a, b) =>
+        {
+            wake.Dispose();
+            try
+            {
+                Directory.CreateDirectory(Program.Data);
+                var first = Process.Start(new ProcessStartInfo(Path.Combine(Program.Here, "python", "python.exe"), "-c \"import telenote\"") { UseShellExecute = false, CreateNoWindow = true });
+                using (var form = new Form { ShowInTaskbar = false })
+                {
+                    var view = new WebView2 { Dock = DockStyle.Fill };
+                    form.Controls.Add(view);
+                    IntPtr made = form.Handle;
+                    var work = Open(view);
+                    await Task.WhenAny(work, Task.Delay(30000));
+                }
+                first.WaitForExit(10000);
+            }
+            catch (Exception) { }  // then the first start does it
+            ExitThread();
+        };
+    }
+
+    static async Task Open(WebView2 view)
+    {
+        await view.EnsureCoreWebView2Async(await Window.Browser());
+        var done = new TaskCompletionSource<bool>();
+        view.CoreWebView2.NavigationCompleted += (a, e) => done.TrySetResult(true);
+        view.CoreWebView2.NavigateToString("<title>TopNote</title>");
+        await done.Task;
+    }
+}
+
 class Window : Form
 {
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, Visible = false };
     readonly string token = NewToken(), looks = Path.Combine(Program.Data, "window.txt");
     readonly EventWaitHandle here;
+    readonly Task<string> ready;
     readonly TaskCompletionSource<bool> saved = new TaskCompletionSource<bool>();
     Process engine;
     bool closing, shown;
@@ -126,6 +170,7 @@ class Window : Form
 
     public Window(EventWaitHandle call, EventWaitHandle here)
     {
+        ready = Task.Run((Func<string>)Engine);  // the program and the window start side by side
         this.here = here;
         Text = "TopNote";
         Icon = new Icon(typeof(Window).Assembly.GetManifestResourceStream("icon.ico"), SystemInformation.IconSize);
@@ -144,6 +189,13 @@ class Window : Form
     {
         if (Environment.GetEnvironmentVariable("TOPNOTE_TEST") != "1") return;
         lock (typeof(Window)) File.AppendAllText(Path.Combine(Program.Data, "steps.txt"), name + " " + (int)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds + "; ");
+    }
+
+    public static Task<CoreWebView2Environment> Browser()
+    {
+        var how = new CoreWebView2EnvironmentOptions();
+        if (Environment.GetEnvironmentVariable("TOPNOTE_TEST") == "1") how.AdditionalBrowserArguments = "--remote-debugging-port=0";  // tests/app_check.py looks inside
+        return CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "window"), how);
     }
 
     static string NewToken()
@@ -189,12 +241,8 @@ class Window : Form
     {
         try
         {
-            IntPtr me = Handle;
-            Step("\nwindow");
-            var ready = Task.Run(() => Engine(me));  // both at the same time
-            var how = new CoreWebView2EnvironmentOptions();
-            if (Environment.GetEnvironmentVariable("TOPNOTE_TEST") == "1") how.AdditionalBrowserArguments = "--remote-debugging-port=0";  // tests/app_check.py looks inside
-            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "window"), how);
+            Step("window");
+            var env = await Browser();
             Step("environment");
             await view.EnsureCoreWebView2Async(env);
             Step("view");
@@ -233,7 +281,7 @@ class Window : Form
         Close();
     }
 
-    string Engine(IntPtr window)
+    string Engine()
     {
         var how = new ProcessStartInfo(Path.Combine(Program.Here, "python", "python.exe"), "-u \"" + Path.Combine(Program.Here, "app", "telenote.py") + "\" --engine")
         {
@@ -243,7 +291,6 @@ class Window : Form
         how.EnvironmentVariables["PYTHONUTF8"] = "1";
         how.EnvironmentVariables["TOPNOTE_DATA"] = Program.Data;
         how.EnvironmentVariables["TOPNOTE_APP"] = Application.ExecutablePath;
-        how.EnvironmentVariables["TOPNOTE_WINDOW"] = window.ToInt64().ToString();
         how.EnvironmentVariables["TELENOTE_TOKEN"] = token;
         var first = new TaskCompletionSource<string>();
         var p = new Process { StartInfo = how, EnableRaisingEvents = true };
