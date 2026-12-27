@@ -20,7 +20,7 @@ user = ctypes.WinDLL("user32")
 LOCAL = Path(os.environ["LOCALAPPDATA"])
 APP, DATA = LOCAL / "Programs" / "TopNote" / "TopNote.exe", LOCAL / "TopNote" / "Data"
 WINDOW = DATA / "window" / "EBWebView"
-os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=0"  # so this test can look inside
+os.environ["TOPNOTE_TEST"] = "1"  # so this test can look inside
 failed = 0
 
 

@@ -185,7 +185,9 @@ class Window : Form
         {
             IntPtr me = Handle;
             var ready = Task.Run(() => Engine(me));  // both at the same time
-            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "window"));
+            var how = new CoreWebView2EnvironmentOptions();
+            if (Environment.GetEnvironmentVariable("TOPNOTE_TEST") == "1") how.AdditionalBrowserArguments = "--remote-debugging-port=0";  // tests/app_check.py looks inside
+            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "window"), how);
             await view.EnsureCoreWebView2Async(env);
             var web = view.CoreWebView2;
             web.Settings.IsStatusBarEnabled = false;
