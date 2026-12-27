@@ -17,6 +17,7 @@ import gemini
 import move
 import net
 import notes as library
+import ontop
 import pdf
 import picker
 import secrets_guard
@@ -702,6 +703,23 @@ class Delete(Base):
         (self.store.notes / "Mine" / "b.txt").write_text("two")
         self.app.request({"delete": self.app.note_key("Mine/a.txt")})
         self.assertEqual(self.files(), ["Deleted/Notes/Mine/a.txt", "Notes/Mine/b.txt"])
+
+
+class WindowSettings(Base):
+    def test_show_the_folder(self):
+        with mock.patch.object(self.app, "launch") as launch:
+            self.app.request({"show": "folder"})
+        launch.assert_called_once_with(self.store.root)
+
+    def test_keep_on_top(self):
+        with mock.patch.object(ontop, "can", True), mock.patch.object(ontop, "put") as put:
+            self.assertIs(self.app.request({"settings": {"start": True}})["settings"]["on_top"], False)
+            put.assert_not_called()
+            self.assertIs(self.app.request({"settings": {"on_top": True}})["settings"]["on_top"], True)
+            self.app.request({"settings": {"start": True}})  # the next time TopNote starts
+            self.assertEqual(put.call_args_list, [mock.call(True), mock.call(True)])
+        with mock.patch.object(ontop, "can", False):
+            self.assertIsNone(self.app.request({"settings": {}})["settings"]["on_top"])
 
 
 class ChooseFolder(Base):

@@ -41,7 +41,9 @@ opened, video = [], {"id": "aaaaaaaaaaa", "title": "A song", "by": "Band", "leng
 with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as other, cdp.hidden(cdp.find_browser()) as browser, \
         mock.patch.object(chrome_engine, "organize", organize), mock.patch.object(chrome_engine, "answer", answer), \
         mock.patch.object(youtube, "request", lambda wanted: {"account": False, "items": [video]}), \
-        mock.patch.object(App, "open_file", lambda self, path: opened.append(path) or True):
+        mock.patch.object(youtube, "for_words", lambda words: [video]), \
+        mock.patch.object(App, "open_file", lambda self, path: opened.append(path) or True), \
+        mock.patch.object(App, "launch", lambda self, path: opened.append(path)):
     app = App(Store(folder), {})
     web = server.make_server(app, "secret", port=0)
     threading.Thread(target=web.serve_forever, daemon=True).start()
@@ -88,6 +90,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     def shoot(name):
         if pictures:
             pictures.mkdir(exist_ok=True)
+            time.sleep(.25)  # colours fade in
             (pictures / f"{name}.png").write_bytes(base64.b64decode(page.call("Page.captureScreenshot")["data"]))
 
     box = lambda i: middle(f"document.querySelectorAll('rect.b')[{i}]")
@@ -251,10 +254,46 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     js("tab('tube')")
     check("YouTube lists videos", until("document.querySelectorAll('.video').length === 1"))
     shoot("web-youtube")
+    js("$('suggest').click()")
+    check("no videos are suggested for an empty page", js("return localStorage.suggest === '1' && S.tubeDo !== 'note'"))
+    js("S.parts[0].area.value = 'exam about pipelines tomorrow'; S.dirty = true; suggestNow()")
+    check("videos are suggested for the note", until("S.tubeDo === 'note' && document.querySelectorAll('.video').length === 1"))
+    js("$('suggest').click(); S.parts[0].area.value = ''; S.dirty = true; return save()")
+    settle()
+    pick = lambda name: js(f"[...document.querySelectorAll('.card')].find(c => c.textContent.endsWith({json.dumps(name)})).click()")
+    colour = lambda: js("return getComputedStyle(document.querySelector('main')).backgroundColor + getComputedStyle(document.body).backgroundColor")
     js("tab('notes'); $('gear').click()")
-    check("settings open", until("!$('box').hidden && $('box').textContent.includes('Notes folder')"))
-    check("the folder is chosen in the computer's own window", js("return !document.querySelector('#box input.field') && document.querySelector('#move').textContent === 'Change…'"))
+    check("settings open", until("!$('prefs').hidden && $('prefs').textContent.includes('Notes folder')"))
+    check("with the same ready looks as the Mac", js("return [...document.querySelectorAll('.card')].map(c => c.lastChild.textContent).join()") == "Auto,Classic,Milk,Meadow,Blossom,Blueprint,Dusk,Forest,Midnight,More looks…")
+    check("the folder is chosen in the computer's own window", js("return !$('prefs').querySelector('input.field') && $('move').textContent === 'Change…'"))
     shoot("web-settings-light")
+    pick("Blueprint")
+    check("one click changes the whole look", js("return document.body.isConnected && now().name === 'Blueprint' && $('prefs').querySelector('[aria-pressed=true]').textContent.endsWith('Blueprint')") and "rgb(242, 248, 253)" in colour())
+    js("localStorage.autoLook = 1; use(READY[0]); [...document.querySelectorAll('.card')][0].click()")
+    check("Auto follows the day", js("return localStorage.autoLook === '1' && ['Milk', 'Forest'].includes(now().name)"))
+    pick("Classic")
+    pick("More looks…")
+    check("all 24 looks, 5 papers and 6 letters", js("return document.querySelectorAll('.card').length") == 35)
+    at = middle("[...document.querySelectorAll('.card')].find(c => c.textContent.endsWith('Espresso'))")
+    page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": at[0], "y": at[1]})
+    check("pointing at one shows it first", until("document.querySelector('.doing b').textContent === 'Espresso'") and js("return now().name === 'Classic'"))
+    shoot("web-looks")
+    pick("Notebook")
+    check("and Undo goes back", js("const n = now().name; [...document.querySelectorAll('.doing button')].find(b => b.textContent === 'Undo').click(); return n === 'Notebook' && now().name === 'Classic'"))
+    for look in ("Notebook", "Midnight", "Meadow", "Blueprint"):
+        js(f"use(READY.find(r => r.name === {json.dumps(look)})); leave(); S.parts[0].area.value = 'exam ir ml tomorrow 8am\\n- buy ink\\nប្រជុំនៅថ្ងៃច័ន្ទ'; paint()")
+        check(f"{look} on the page", js("const a = S.parts[0].area; return a.sheet.offsetHeight > 400 && getComputedStyle(a).fontFamily === getComputedStyle(a.ink).fontFamily && a.ink.textContent === a.value && a.clientWidth === a.ink.clientWidth"))
+        shoot("web-look-" + look)
+    js("S.parts[0].area.value = ''; use(READY[0]); $('gear').click()")
+    until("!$('prefs').hidden")
+    js("const c = document.createElement('canvas'); c.width = 3000; c.height = 1500; const g = c.getContext('2d'), f = g.createLinearGradient(0, 0, 3000, 1500); f.addColorStop(0, '#ff9ad5'); f.addColorStop(1, '#3f7cff'); g.fillStyle = f; g.fillRect(0, 0, 3000, 1500); c.toBlob(b => setPicture(b))")
+    check("your own picture behind the page", until("localStorage.picture && getComputedStyle(document.querySelector('main')).backgroundImage.includes('data:image/jpeg') && $('prefs').querySelector('.opt img')?.naturalWidth === 1920"))
+    shoot("web-picture")
+    js("[...$('prefs').querySelectorAll('button')].find(b => b.textContent === 'Reset the look').click()")
+    check("Reset removes it", js("return !localStorage.picture && !$('prefs').querySelector('.opt img') && now().name === 'Classic'"))
+    js("[...$('prefs').querySelectorAll('button')].find(b => b.textContent === 'Show the folder').click()")
+    time.sleep(.2)
+    check("the folder can be shown", opened[-1] == app.store.root)
     new = Path(other) / "My ឯកសារ"
     new.mkdir()
     chosen = mock.patch.object(picker, "choose", lambda start: {"chosen": str(new)})
@@ -265,14 +304,14 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     check("and moves them", until("$('box').textContent.includes('now in')") and (new / "Notes" / "Work" / "Big plan" / "Big plan.txt").exists() and app.store.root.samefile(new))
     chosen.stop()
     with mock.patch.object(picker, "choose", lambda start: {"chosen": ""}):
-        js("$('gear').click()")
-        until("$('move')")
+        until("$('move') && $('prefs').textContent.includes('My ឯកសារ')")
         js("$('move').click()")
         time.sleep(.3)
-        check("Cancel changes nothing", js("return !$('box').hidden && !$('move').disabled") and app.store.root.samefile(new))
-    js("[...document.querySelectorAll('.pair button')].find(b => b.textContent === 'Dark').click()")
-    shoot("web-settings")
+        check("Cancel changes nothing", js("return !$('prefs').hidden && !$('move').disabled") and app.store.root.samefile(new))
+    js("[...$('prefs').querySelectorAll('.pair button')].find(b => b.textContent === 'Dark').click()")
     js("$('box').hidden = true")
+    shoot("web-settings")
+    js("leave()")
     js("const a = S.parts[0].area; a.focus()")
     typed("<img src=x onerror=document.title='bad'> last words")
     page.goto("about:blank")

@@ -36,7 +36,7 @@ cd topnote
 | | Do this |
 |---|---|
 | **Mac** | Double-click `start.command` in the `topnote` folder. The first start takes about a minute. |
-| **Windows** | Double-click `start.bat` in the `topnote` folder. |
+| **Windows** | Double-click `start.bat` in the `topnote` folder. (In PowerShell, type `.\start.bat`.) |
 | **Linux** | Type `sh start.sh` in the `topnote` folder. |
 
 **The first time,** Chrome opens so you can sign in to Google. Sign in, go back to the text window, and press Return (Enter).

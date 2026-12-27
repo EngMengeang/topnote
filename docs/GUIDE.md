@@ -1,7 +1,7 @@
 # TopNote: the full guide
 
 This describes the Mac bar. The window on Windows and Linux has the same notes, folders, drawings, chat, YouTube and PDFs,
-but no floating bar, no Option+Space and fewer looks. There, use Ctrl where this guide says Command.
+but no floating bar, and no Option+Space. All the looks are there too. There, use Ctrl where this guide says Command.
 
 - Your saved notes are listed on the right: click one to read or change it
 - Three tabs on the right: Notes, Chat and YouTube (Command+1, 2, 3)

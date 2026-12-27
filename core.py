@@ -14,6 +14,7 @@ import youtube
 import gemini
 import move
 import net
+import ontop
 import notes as library
 import pdf
 import picker
@@ -76,6 +77,9 @@ class App:
             return {"parts": pipeline.parts(str(data["parts"])[:400_000], {} if data.get("neat") else self.store.read_drawings(), str(data.get("open") or ""))}
         if data.get("choose") == "folder":  # not under the lock: it waits for you
             return picker.choose(self.store.root)
+        if data.get("show") == "folder":
+            self.launch(self.store.root)
+            return {}
         if "file" in data:
             return {"opened": self.open_file(str(data["file"]))}
         if "ask" in data:  # not under the lock: you can keep writing and saving while it thinks
@@ -255,17 +259,24 @@ class App:
         file = Path(path).resolve()
         if not file.is_relative_to(self.store.root.resolve()) or not file.is_file() or not (file.suffix == ".pdf" or file.name.endswith("_pass.txt")):
             return False
+        self.launch(file)
+        return True
+
+    def launch(self, file):
         if os.name == "nt":
             os.startfile(file)
         else:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(file)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return True
 
     # -- settings --------------------------------------------------------
     def change_settings(self, wanted):
         if isinstance(wanted.get("pdf_logins"), bool):
             self.settings.set("pdf_logins", wanted["pdf_logins"])
-        return {"settings": {"folder": str(self.store.root), "pdf_logins": self.settings["pdf_logins"]}}
+        if isinstance(wanted.get("on_top"), bool):
+            self.settings.set("on_top", wanted["on_top"])
+        if "on_top" in wanted or (wanted.get("start") and self.settings["on_top"]):
+            ontop.put(self.settings["on_top"])
+        return {"settings": {"folder": str(self.store.root), "pdf_logins": self.settings["pdf_logins"], "on_top": self.settings["on_top"] if ontop.can else None}}
 
     def change_folder(self, reply, chosen, sure):
         """First say where the notes would go; move them when the user is sure."""

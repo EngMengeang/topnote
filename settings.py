@@ -14,7 +14,7 @@ else:
 FILE = PLACE / "telenote" / "settings.json"
 DOCUMENTS = Path.home() / "Documents"
 OLD = [DOCUMENTS / "telenotepersonal_bot", DOCUMENTS / "EC Note"]  # from before the app was called TopNote
-DEFAULTS = {"folder": str(next((p for p in OLD if p.is_dir()), DOCUMENTS / "TopNote")), "pdf_logins": True}
+DEFAULTS = {"folder": str(next((p for p in OLD if p.is_dir()), DOCUMENTS / "TopNote")), "pdf_logins": True, "on_top": False}
 
 
 class Settings:

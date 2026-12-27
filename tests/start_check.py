@@ -43,6 +43,9 @@ def folder_window():
     room, place, top = wintypes.RECT(), wintypes.RECT(), user.FindWindowW(None, "TopNote")
     user.SystemParametersInfoW(48, 0, ctypes.byref(room), 0)
     user.GetWindowRect(top, ctypes.byref(place))
+    import ontop
+    for on in (True, False):
+        assert ontop.put(on) and bool(user.GetWindowLongW(top, -20) & 8) == on, "Keep on top does not work"
     print("screen", room.right, room.bottom, "window", place.left, place.top, place.right, place.bottom)
     assert top and place.right <= room.right + 12 and place.bottom <= room.bottom + 12, "the window does not fit on the screen"
     picture("real-window.png")
