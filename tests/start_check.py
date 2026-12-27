@@ -39,6 +39,12 @@ def folder_window():
     import picker
     user, home, said = ctypes.windll.user32, Path.home() / "Documents" / "Khmer ខ្មែរ", {}
     home.mkdir(parents=True, exist_ok=True)
+    from ctypes import wintypes
+    room, place, top = wintypes.RECT(), wintypes.RECT(), user.FindWindowW(None, "TopNote")
+    user.SystemParametersInfoW(48, 0, ctypes.byref(room), 0)
+    user.GetWindowRect(top, ctypes.byref(place))
+    print("screen", room.right, room.bottom, "window", place.left, place.top, place.right, place.bottom)
+    assert top and place.right <= room.right + 12 and place.bottom <= room.bottom + 12, "the window does not fit on the screen"
     picture("real-window.png")
     for button, wanted in ((1, home), (2, None)):  # 1 is Select Folder, 2 is Cancel
         thread = threading.Thread(target=lambda: said.update(picker.choose(home)))
