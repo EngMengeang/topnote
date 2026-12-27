@@ -69,7 +69,20 @@ def start(command, profile, cwd=None):
         if not page:
             page.append(look(profile))
         return page[0].evaluate("() => typeof S !== 'undefined' && S.parts.length > 0")
-    assert until(ready, 60), f"{command} did not open"
+    if not until(ready, 40):
+        shoot("not-open.png")
+        print("still running:", app.poll() is None, "| times before:", times)
+        for file in (DATA / "problems.txt", profile / "DevToolsActivePort"):
+            print(file.name, "=", file.read_text(encoding="utf-8")[-3000:] if file.exists() else "not there")
+        print(sorted(str(x.relative_to(DATA)) for x in DATA.glob("*/*")) if DATA.exists() else "")
+        try:
+            print(cdp.Browser(profile).call("Target.getTargets"))
+            print(look(profile).evaluate("() => location.href + ' ' + document.title + ' ' + typeof S + ' ' + document.body.innerText.slice(0, 300)"))
+        except Exception as e:
+            print("looking inside:", type(e).__name__, e)
+        ask = "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'TopNote|python|webview' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine }"
+        print(subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True).stdout[:4000])
+        sys.exit(f"{command} did not open")
     done = time.monotonic() - t
     watch.join()
     return app, page[0], seen[0] if seen else 99, done
