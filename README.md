@@ -52,7 +52,7 @@ On Windows and Linux, TopNote opens in its own window.
 3. **Read and change it.** Click a note on the right to open it. Click its title to rename it.
 4. **Make PDF.** Click **Make PDF** when the note is ready.
 5. **Draw.** Click the draw button at the top. Drag a box to move it, double-click to rename it, and click the green **+** for an arrow.
-6. **Delete.** Click **Delete**. It asks twice, then moves the note to the `Deleted` folder, so you can still get it back.
+6. **Delete.** Click the bin beside a note or a folder. It asks twice, then moves it to the `Deleted` folder, so you can still get it back.
 
 Useful commands, typed at the start of a line:
 

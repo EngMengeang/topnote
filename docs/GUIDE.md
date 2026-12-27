@@ -13,7 +13,7 @@ but no floating bar, no Option+Space and fewer looks. There, use Ctrl where this
   logins and notes saved with `/private` are never sent.
 - Search looks inside your notes (Command+F). Sort the list by date or by folder.
 - Sorted by folder, click a folder (or its +) and the next note goes there. Otherwise the AI chooses the folder.
-- Delete a note with its Delete button, or right-click it in the list. You are asked twice, and it goes to the `Deleted` folder next to your notes.
+- Delete a note or a whole folder with the bin beside it in the list (sort by Folder to see the folders). You are asked twice, and it goes to the `Deleted` folder next to your notes.
 - Click the title of a note to rename it, or double-click a note or folder in the list. Its PDFs, password file and links change with it.
 - Draw a pipeline with the button at the top of the page, or `/pipeline`. You change it right in the note: drag a box to move it,
   double-click it to rename it, **Add box** makes a new one. Click beside the drawing, or **Done**, when you are finished.

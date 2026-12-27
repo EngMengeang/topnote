@@ -1,4 +1,4 @@
-"""New names for notes and folders, and deleting a note. If anything fails, every file is put back as it was."""
+"""New names for notes and folders, and deleting them. If anything fails, every file is put back as it was."""
 import os
 from pathlib import Path
 
@@ -132,6 +132,19 @@ def rename_folder(store, topic, text):
             whole = _head(file.read_bytes().decode("utf-8"), lambda lines: [x.replace(topic, name, 1) if x.rstrip("\r") == f"Topic: {topic}" else x for x in lines])
             steps.write(file, _repoint(store, whole, f"{topic}/", f"{name}/", [(before, after)] if moved else []).encode("utf-8"))
     return name
+
+
+def delete_folder(store, topic):
+    """The whole folder goes into the Deleted folder, with its PDFs and password files. Nothing is erased."""
+    if topic not in store.topics():
+        raise RenameError("I can't find that folder any more.")
+    bin_, name, n = store.root / "Deleted", topic, 2
+    while any((bin_ / kind / name).exists() for kind in ("Notes", "Passnotes")):
+        name, n = f"{topic} ({n})", n + 1
+    with _Steps() as steps:
+        for kind in ("Passnotes", "Notes"):
+            (bin_ / kind).mkdir(parents=True, exist_ok=True)
+            steps.rename(store.root / kind / topic, bin_ / kind / name)
 
 
 def delete_note(store, note):

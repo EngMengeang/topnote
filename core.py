@@ -93,6 +93,8 @@ class App:
                 opened = {"found": [self.note_key(n["id"]) for n in self.matching(str(data["search"]))]}
             elif "rename" in data:
                 opened = self.rename(reply, data["rename"])
+            elif "delete_folder" in data:
+                opened = self.delete_folder(reply, str(data["delete_folder"]))
             elif "delete" in data:
                 opened = self.delete(reply, str(data["delete"]))
             elif "keep" in data:
@@ -385,6 +387,16 @@ class App:
             reply.say(str(e))
             return {}
         return {"deleted": key}
+
+    def delete_folder(self, reply, topic):
+        """The bar has asked twice before this."""
+        keys = [self.note_key(n["id"]) for n in library.load_notes(self.store.root) if n["topic"] == topic]
+        try:
+            rename.delete_folder(self.store, topic)
+        except rename.RenameError as e:
+            reply.say(str(e))
+            return {}
+        return {"deleted": keys}
 
     def find_note(self, key):
         return next((n for n in library.load_notes(self.store.root) if self.note_key(n["id"]) == key), None)

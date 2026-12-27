@@ -668,6 +668,33 @@ class Delete(Base):
         self.assertNotIn("deleted", reply)
         self.assertEqual((self.files(), len(reply["notes"])), (before, 1))
 
+    def test_a_folder(self):
+        keys = {self.make("Work", "Plan"), self.make("Work", "Idea")}
+        other = self.make("Home", "Food")
+        reply = self.app.request({"delete_folder": "Work"})
+        self.assertEqual((set(reply["deleted"]), [n["key"] for n in reply["notes"]], self.store.topics()), (keys, [other], ["Home"]))
+        self.assertEqual(len([f for f in self.files() if f.startswith(("Deleted/Notes/Work/", "Deleted/Passnotes/Work/"))]), 6)
+        self.assertFalse([f for f in self.files() if f.startswith(("Notes/Work", "Passnotes/Work"))])
+        for wrong in ("Work", "", "..", ".", "../Notes", "Home/Food"):
+            self.assertNotIn("deleted", self.app.request({"delete_folder": wrong}))
+        self.make("Work", "Plan")
+        self.app.request({"delete_folder": "Work"})
+        self.assertTrue((self.store.root / "Deleted/Notes/Work (2)/Plan/Plan.txt").exists())
+        self.assertTrue((self.store.root / "Deleted/Passnotes/Work (2)/Plan/work_pass.txt").exists())
+
+    def test_a_folder_that_fails_stays_whole(self):
+        self.make("Work", "Plan")
+        before, real = self.files(), Path.rename
+
+        def broken(old, new):
+            if "Passnotes" not in str(old) and "Deleted" in str(new):
+                raise OSError(13, "Permission denied")
+            return real(old, new)
+
+        with mock.patch.object(Path, "rename", broken):
+            self.assertNotIn("deleted", self.app.request({"delete_folder": "Work"}))
+        self.assertEqual(self.files(), before)
+
     def test_a_file_put_there_by_hand(self):
         (self.store.notes / "Mine").mkdir()
         (self.store.notes / "Mine" / "a.txt").write_text("one")

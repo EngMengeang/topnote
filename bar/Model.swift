@@ -770,38 +770,53 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         save()
     }
 
-    // MARK: deleting a note. Two questions, and the second one waits, so a double click can't answer both.
+    // MARK: deleting notes and folders. Two questions, and the second one waits, so a double click can't answer both.
 
     func askToDelete(_ key: String) {
         guard working == nil, let title = notes.first(where: { $0.key == key })?.title else { return }
-        endSketch()
         if renaming != nil { return endRename { [unowned self] in askToDelete(renamed[key] ?? key) } }
+        askTwice("Delete “\(title)”?", "“\(title)”, its PDFs and its password file leave your notes.\nThey go") { [unowned self] in
+            delete(["delete": key], [key], title)
+        }
+    }
+
+    func askToDelete(folder name: String) {
+        guard working == nil, notes.contains(where: { $0.topic == name }) else { return }
+        if renaming != nil { return endRename { [unowned self] in askToDelete(folder: name) } }
+        let inside = notes.filter { $0.topic == name }.map(\.key), many = inside.count == 1 ? "its 1 note" : "its \(inside.count) notes"
+        askTwice("Delete the folder “\(name)” and \(many)?", "“\(name)”, \(many), all their PDFs and password files leave your notes.\nThey go") { [unowned self] in
+            delete(["delete_folder": name], inside, name)
+        }
+    }
+
+    private func askTwice(_ first: String, _ second: String, _ run: @escaping () -> Void) {
+        endSketch()
         settings = false
         help = false
         player.big = false
-        message = Message(text: "Delete “\(title)”?", buttons: [("Delete", { [unowned self] in
+        message = Message(text: first, buttons: [("Delete", { [unowned self] in
             let asked = Date()
-            message = Message(text: "Are you sure? “\(title)”, its PDFs and its password file leave your notes.\nThey go to the Deleted folder, next to your notes.", buttons: [("Yes, delete it", { [unowned self] in
-                if Date().timeIntervalSince(asked) > 0.7 { delete(key, title) }
+            message = Message(text: "Are you sure? \(second) to the Deleted folder, next to your notes.", buttons: [("Yes, delete it", {
+                if Date().timeIntervalSince(asked) > 0.7 { run() }
             })])
         })])
     }
 
-    private func delete(_ key: String, _ title: String) {
+    private func delete(_ request: [String: Any], _ keys: [String], _ title: String) {
         message = nil
         save()  // your last words go with it
-        send(["delete": key]) { [unowned self] reply in
+        send(request) { [unowned self] reply in
             guard reply["deleted"] != nil else {
                 update(reply)
-                message = Message(text: reply["message"] as? String ?? "I could not delete that note.")
+                message = Message(text: reply["message"] as? String ?? "I could not delete that.")
                 return
             }
-            if ready == key { ready = nil }
-            for i in talk.indices { talk[i].sources.removeAll { $0.key == key } }
-            let left = current == key
+            if let key = ready, keys.contains(key) { ready = nil }
+            for i in talk.indices { talk[i].sources.removeAll { keys.contains($0.key) } }
+            let left = current.map(keys.contains) ?? false
             if left { dirty = false; editedSinceOpen = false; current = nil }
             update(reply)
-            if let into, !groups.contains(where: { $0.name == into }), empty { self.into = nil }
+            if let into, !notes.contains(where: { $0.topic == into }), empty { self.into = nil }
             if left { showDraft() }
             status = "“\(title)” is deleted"
             focusPage()

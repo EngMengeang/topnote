@@ -617,6 +617,20 @@ struct Tool: View {
     }
 }
 
+// Deletes a note or a folder, after two questions. Always there, red when you point at it.
+struct Bin: View {
+    var name: String, z: CGFloat
+    var run: () -> Void
+    @StateObject private var hover = Flag()
+    var body: some View {
+        Button(action: run) {
+            Image(systemName: "trash").font(.system(size: 11 * z, weight: .medium)).foregroundStyle(Color(hover.on ? rgb(0xd8473c) : Theme.soft)).opacity(hover.on ? 1 : 0.7)
+                .frame(width: 24 * z, height: 24 * z).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hover.on = $0 }.help(name).accessibilityLabel(name)
+    }
+}
+
 // The buttons at the top right, with or without the list below them.
 struct Tools: View {
     @ObservedObject var model: Model
@@ -776,13 +790,18 @@ struct Shelf: View {
     // A row you can rename: double-click it, or right-click it.
     @ViewBuilder
     private func named<C: View>(_ what: String, _ name: String, picked: Bool, lit: Bool, run: @escaping () -> Void, @ViewBuilder content: @escaping (CGFloat) -> C) -> some View {
+        let note = model.notes.first { "note:" + $0.key == what }
         if model.renaming == what && !model.onPage {
             NameField(model: model).padding(.vertical, 3 * model.zoom)
         } else {
             Row(z: model.zoom, picked: picked, lit: lit) { if Panel.clicks == 2 { model.rename(what, name) } else { run() } } content: { z in content(z) }
                 .contextMenu {
                     Button("Rename") { model.rename(what, name) }
-                    if what.hasPrefix("note:") { Button("Delete…") { model.askToDelete(String(what.dropFirst(5))) } }
+                    if let note { Button("Delete…") { model.askToDelete(note.key) } }
+                    if let note { Button("Delete the folder “\(note.topic)”…") { model.askToDelete(folder: note.topic) } }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if let note { Bin(name: "Delete “\(note.title)”", z: model.zoom) { model.askToDelete(note.key) }.padding(4 * model.zoom) }
                 }
                 .accessibilityAction(named: "Rename") { model.rename(what, name) }
         }
@@ -795,7 +814,7 @@ struct Shelf: View {
     private func title(_ note: Note, _ z: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 4 * z) {
             Text(note.title).font(.system(size: 13 * z, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: false, vertical: true).padding(.trailing, 20 * z)  // for the bin
             HStack(spacing: 5 * z) {
                 if !model.byFolder {
                     tab(note.color)
@@ -855,12 +874,14 @@ struct Folder: View {
             }
             .buttonStyle(.plain).help("Put the next note in \(name). Double-click to rename.").accessibilityAddTraits(on ? .isSelected : [])
             Tool(symbol: "plus", name: "New note in \(name)", z: z) { model.write(in: name) }.opacity(on || hover.on ? 1 : 0.45)
+            Bin(name: "Delete the folder “\(name)”", z: z) { model.askToDelete(folder: name) }.padding(.trailing, 4 * z)
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color(Theme.picked) : hover.on ? Color(Theme.hover) : .clear))
         .onHover { hover.on = $0 }
         .contextMenu {
             Button("New note here") { model.write(in: name) }
             Button("Rename") { model.rename("folder:" + name, name) }
+            Button("Delete…") { model.askToDelete(folder: name) }
         }
         }
     }

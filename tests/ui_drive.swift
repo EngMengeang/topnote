@@ -504,7 +504,7 @@ func drive(_ bar: Bar) {
             tap(200, 178); check("a second click lets it go", model.into == nil)
             tap(200, 178); tap(150, 560); check("so does a click beside the folders", model.into == nil)
             tap(200, 178); model.openNote(model.notes[0].key); settle(); check("and opening a note", model.into == nil)
-            tap(26, 178); check("the + starts a note in that folder", model.into == "Computer Vision" && model.current == nil && panel.firstResponder === page)
+            tap(50, 178); check("the + starts a note in that folder", model.into == "Computer Vision" && model.current == nil && panel.firstResponder === page)
             type("exam idea"); enter(); shoot("into-writing"); openTitled("Upcoming IR and ML Exams"); command("n")
             check("a note you began keeps its folder", model.into == "Computer Vision" && page.string.hasPrefix("exam idea"))
             organized(); shoot("into-done"); check("it is filed there, not where the AI wanted", model.note?.topic == "Computer Vision" && model.note?.title == "Friday Exam")
@@ -527,7 +527,7 @@ func drive(_ bar: Bar) {
             bar.set(open: true); wait(0.7); model.byFolder = true
             panel.setFrame(NSRect(x: panel.frame.minX, y: panel.frame.maxY - 620, width: panel.frame.width, height: 620), display: true); wait(0.4)
             check("no Untitled at first", !model.untitled)
-            tap(26, 178); shoot("rename-untitled"); check("the + shows an Untitled note, and you can write", model.untitled && panel.firstResponder === page)
+            tap(50, 178); shoot("rename-untitled"); check("the + shows an Untitled note, and you can write", model.untitled && panel.firstResponder === page)
             tap(200, 215, 2); check("a double click on it asks for a name", model.renaming == "draft" && panel.firstResponder is NSTextView && panel.firstResponder !== page); shoot("rename-typing")
             name("My idea"); check("it has your name", model.draftName == "My idea" && model.renaming == nil && panel.firstResponder === page)
             type("detect Khmer text"); enter(); shoot("rename-named"); command("\r"); let end = Date().addingTimeInterval(8); while model.working != nil && Date() < end { wait(0.05) }; settle()
@@ -562,6 +562,21 @@ func drive(_ bar: Bar) {
             let other = model.notes[0], open = model.notes[1]; model.openNote(open.key); settle(); wait(0.2); let text = page.string
             model.askToDelete(other.key); model.message!.buttons[0].1(); wait(0.8); model.message!.buttons[0].1(); settle(); wait(0.2)
             check("deleting another note leaves this one open", model.current == open.key && page.string == text && !model.notes.contains { $0.key == other.key })
+            model.byFolder = true; wait(0.3); shoot("delete-bins")
+            let folder = model.note!.topic
+            // a real click on the bin beside the folder, the first line of the list
+            let at = NSPoint(x: panel.frame.width - 26 * model.zoom, y: 0); var y = panel.frame.height - 120
+            while model.message == nil && y > 60 {
+                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    panel.sendEvent(NSEvent.mouseEvent(with: kind, location: NSPoint(x: at.x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); wait(0.03)
+                }
+                wait(0.1); y -= 6
+            }
+            check("a click on the bin asks about the folder", model.message?.text.contains("the folder “\(folder)” and its 1 note") == true); shoot("delete-folder")
+            model.message?.buttons[0].1(); wait(0.8); check("and asks again", model.message?.text.hasPrefix("Are you sure") == true && there("Notes/" + folder))
+            model.message?.buttons[0].1(); settle(); wait(0.2); settle()
+            check("two answers delete the folder", !there("Notes/" + folder) && there("Deleted/Notes/" + folder) && model.notes.isEmpty && model.current == nil && page.string.contains("my rough words"))
         },
         "title": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
