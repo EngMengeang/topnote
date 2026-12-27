@@ -319,7 +319,7 @@ class Renaming(unittest.TestCase):
         return self.app.note_key(note_id)
 
     def all(self):
-        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        return {p.relative_to(self.root).as_posix(): p.read_bytes().replace(b"\r\n", b"\n") for p in self.root.rglob("*") if p.is_file()}
 
     def ask(self, **wanted):
         return self.app.request({"rename": wanted})
@@ -331,7 +331,7 @@ class Renaming(unittest.TestCase):
         files = self.all()
         text = files[f"Notes/My Work/{new}/{new}.txt"].decode()
         self.assertTrue(text.startswith(f"{new}\nDate: "))
-        self.assertIn(f"my_work_pass.txt (folder {self.root}/Passnotes/My Work/{new})", text)
+        self.assertIn(f"my_work_pass.txt (folder {self.root.as_posix()}/Passnotes/My Work/{new})", text)
         self.assertIn(f"Notes/My Work/{new}/{new} v1.pdf", files)
         self.assertIn(b"Lion55", files[f"Passnotes/My Work/{new}/my_work_pass.txt"])
         self.assertFalse([f for f in files if "/Plan/" in f and "My Work" in f])
@@ -770,7 +770,8 @@ class Server(Base):
         with mock.patch.object(pdf, "make_pdf", return_value=b"%PDF-1.4"):
             self.app.request({"action": action})
             first = path.with_name("Plan v1.pdf")
-            self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+            if os.name != "nt":  # Windows has no such numbers
+                self.assertEqual(first.stat().st_mode & 0o777, 0o600)
             self.app.request({"action": action})
             self.assertEqual(names(), ["Plan v1.pdf"])
             os.utime(file, (first.stat().st_mtime + 5,) * 2)  # a login was filled in later
@@ -822,10 +823,11 @@ class Moving(Base):
         self.assertFalse(self.old.exists())
         self.assertEqual(result["notes"], listed)  # same notes, same keys
         moved = self.new / "Notes/Work/Plan (2)/Plan (2).txt"
-        self.assertIn(f"(folder {self.new}/Passnotes/Work/Plan (2))", moved.read_text(encoding="utf-8"))
-        self.assertNotIn(str(self.old), moved.read_text(encoding="utf-8"))
+        self.assertIn(f"(folder {self.new.as_posix()}/Passnotes/Work/Plan (2))", moved.read_text(encoding="utf-8"))
+        self.assertNotIn(self.old.as_posix(), moved.read_text(encoding="utf-8"))
         self.assertEqual(moved.stat().st_mtime, 1000)
-        self.assertEqual((self.new / "Passnotes/Work/Plan (2)/work_pass.txt").stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual((self.new / "Passnotes/Work/Plan (2)/work_pass.txt").stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.app.settings["folder"], str(self.new))
         self.send("after moving")
         self.assertIn("after moving", (self.new / ".draft").read_text(encoding="utf-8"))
@@ -833,12 +835,12 @@ class Moving(Base):
     def test_a_folder_reached_through_a_link(self):
         link = self.new / "link"
         link.symlink_to(self.old)
-        self.note.write_text(self.note.read_text(encoding="utf-8").replace(str(self.old), str(link)), encoding="utf-8")
+        self.note.write_text(self.note.read_text(encoding="utf-8").replace(self.old.as_posix(), link.as_posix()), encoding="utf-8")
         self.app.store = Store(link)
         (self.new / "n").mkdir()
         self.go(self.new / "n")
         text = (self.new / "n/Notes/Work/Plan (2)/Plan (2).txt").read_text(encoding="utf-8")
-        self.assertIn(f"(folder {self.new}/n/Passnotes/", text)
+        self.assertIn(f"(folder {self.new.as_posix()}/n/Passnotes/", text)
 
     def test_a_used_folder_gets_its_own_folder_inside(self):
         (self.new / "photo.jpg").write_text("mine")

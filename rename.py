@@ -27,7 +27,7 @@ class _Steps:
         self.back = []
 
     def rename(self, old, new):
-        if old == new or not old.exists():
+        if str(old) == str(new) or not old.exists():
             return
         if new.exists() and not new.samefile(old):  # the same file: only capital letters change
             raise FileExistsError(17, "the name is used already")
@@ -93,7 +93,7 @@ def rename_note(store, note, text):
 
     def head(lines):
         first = next((i for i, line in enumerate(lines) if line.strip()), 0)
-        return lines[:first] + [title] + lines[first + 1:]
+        return lines[:first] + [title + ("\r" if lines[first].endswith("\r") else "")] + lines[first + 1:]  # Windows ends lines with \r\n
 
     with _Steps() as steps:
         steps.rename(store.passnotes / topic / old, store.passnotes / topic / name)
@@ -129,7 +129,7 @@ def rename_folder(store, topic, text):
         for file in sorted((store.notes / name).rglob("*.txt")):
             if file.is_symlink():
                 continue
-            whole = _head(file.read_bytes().decode("utf-8"), lambda lines: [f"Topic: {name}" if x.rstrip("\r") == f"Topic: {topic}" else x for x in lines])
+            whole = _head(file.read_bytes().decode("utf-8"), lambda lines: [x.replace(topic, name, 1) if x.rstrip("\r") == f"Topic: {topic}" else x for x in lines])
             steps.write(file, _repoint(store, whole, f"{topic}/", f"{name}/", [(before, after)] if moved else []).encode("utf-8"))
     return name
 
