@@ -1,0 +1,40 @@
+"""Choices that the program itself needs: where notes are saved, and what goes in a PDF.
+How the bar looks is kept by the bar."""
+import json
+import os
+import sys
+from pathlib import Path
+
+if sys.platform == "darwin":
+    PLACE = Path.home() / "Library" / "Application Support"
+elif os.name == "nt":
+    PLACE = Path(os.environ.get("APPDATA") or Path.home())
+else:
+    PLACE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+FILE = PLACE / "telenote" / "settings.json"
+OLD = Path.home() / "Documents" / "telenotepersonal_bot"  # from before the app was called E&C Note
+DEFAULTS = {"folder": str(OLD if OLD.is_dir() else Path.home() / "Documents" / "EC Note"), "pdf_logins": True}
+
+
+class Settings:
+    def __init__(self, file=None):
+        """Without a file, nothing is kept (used by the tests)."""
+        self.file = Path(file) if file else None
+        self.values = dict(DEFAULTS)
+        try:
+            saved = json.loads(self.file.read_text(encoding="utf-8")) if self.file else {}
+            self.values.update({k: v for k, v in saved.items() if k in DEFAULTS and type(v) is type(DEFAULTS[k])})
+        except (OSError, ValueError, AttributeError):
+            pass  # never saved yet, or not readable: use the defaults
+
+    def __getitem__(self, name):
+        return self.values[name]
+
+    def set(self, name, value):
+        values = {**self.values, name: value}
+        if self.file:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.file.with_name(self.file.name + ".saving")
+            temporary.write_text(json.dumps(values, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(temporary, self.file)  # never left half written
+        self.values = values

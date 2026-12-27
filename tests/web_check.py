@@ -1,0 +1,225 @@
+"""Uses the Windows and Linux window like a person would, in a hidden browser. The AI is a pretend one. Run: python tests/web_check.py [picture folder]"""
+import base64
+import json
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cdp
+import chat
+import chrome_engine
+import server
+import youtube
+from core import App
+from storage import Store
+
+pictures = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+passed = failed = 0
+
+
+def check(name, ok):
+    global passed, failed
+    passed, failed = passed + bool(ok), failed + (not ok)
+    if not ok:
+        print("FAIL ", name)
+
+
+def organize(draft, folders, notify):
+    return {"topic": "Work", "title": "Plan ខ្មែរ", "body": "Summary\n" + "\n".join(x for x in draft.split("\n") if x and x[0] != "["), "passwords_needed": []}
+
+
+def answer(prompts, notify=None, limit=0):
+    return {"body": "Order -> Pay -> Ship\nPay -> Cancel" if prompts[0].startswith(chat.DRAW[:40]) else "It is on Monday.", "notes": [1]}
+
+
+opened, video = [], {"id": "aaaaaaaaaaa", "title": "A song", "by": "Band", "length": "3:20", "list": False}
+with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as browser, \
+        mock.patch.object(chrome_engine, "organize", organize), mock.patch.object(chrome_engine, "answer", answer), \
+        mock.patch.object(youtube, "request", lambda wanted: {"account": False, "items": [video]}), \
+        mock.patch.object(App, "open_file", lambda self, path: opened.append(path) or True):
+    app = App(Store(folder), {})
+    web = server.make_server(app, "secret", port=0)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    page = browser.new_page()
+    page.call("Emulation.setDeviceMetricsOverride", {"width": 1060, "height": 700, "deviceScaleFactor": 1, "mobile": False})
+    page.call("Runtime.enable")
+    page.goto(f"http://127.0.0.1:{web.server_port}/#secret")
+
+    js = lambda code: page.evaluate(f"() => {{ {code} }}")
+
+    def until(code, seconds=8):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if js("return !!(" + code + ")"):
+                return True
+            time.sleep(0.05)
+        return False
+
+    def mouse(kind, x, y, clicks=1):
+        page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": 0 if kind == "mouseReleased" else 1, "clickCount": clicks})
+
+    def click(at, clicks=1):
+        for n in range(1, clicks + 1):
+            mouse("mousePressed", *at, n)
+            mouse("mouseReleased", *at, n)
+
+    def middle(code):
+        return js(f"const e = {code}; e.scrollIntoView({{block: 'nearest'}}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]")
+
+    def drag(a, b):
+        mouse("mousePressed", *a)
+        for i in range(1, 9):
+            mouse("mouseMoved", a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8)
+        mouse("mouseReleased", *b)
+
+    def key(name, code, **more):
+        for kind in ("rawKeyDown", "keyUp"):
+            page.call("Input.dispatchKeyEvent", {"type": kind, "key": name, "code": name, "windowsVirtualKeyCode": code, **more})
+
+    typed = lambda words: page.call("Input.insertText", {"text": words})
+    settle = lambda: (js("return line.then(() => drawing).then(() => line).then(() => 1)"), time.sleep(0.15))
+
+    def shoot(name):
+        if pictures:
+            pictures.mkdir(exist_ok=True)
+            (pictures / f"{name}.png").write_bytes(base64.b64decode(page.call("Page.captureScreenshot")["data"]))
+
+    box = lambda i: middle(f"document.querySelectorAll('rect.b')[{i}]")
+    draft = lambda: app.store.read_draft()
+
+    check("opens on an empty page", until("S.parts.length === 1 && document.activeElement.tagName === 'TEXTAREA'"))
+    shoot("web-empty")
+    typed("meeting on Monday ប្រជុំ\npassword: Hunter2x9")
+    page.enter()
+    settle()
+    check("saves a line", "meeting on Monday ប្រជុំ" in draft())
+    check("a password is never saved", "Hunter2x9" not in draft() and "Hunter2x9" not in js("return text()"))
+    js("$('draw').click()")
+    check("a new drawing asks what to draw", until("S.open && document.activeElement.matches('.ask input')"))
+    typed("an online order")
+    page.enter()
+    check("the AI draws it", until("S.open && S.open.d.names.length === 4"))
+    settle()
+    check("and it is saved", "Order -> Pay" in draft())
+    shoot("web-drawing")
+    before = js("return S.open.d.spots")
+    at = box(0)
+    drag(at, (at[0] + 10, at[1] + 70))
+    settle()
+    after = js("return S.open.d.spots")
+    check("a box moves", abs(after[0][1] - before[0][1]) > 20 and app.store.read_drawings())
+    check("the others stay", all(abs(a[0] - b[0]) < .1 and abs(a[1] - b[1]) < .1 for a, b in zip(before[1:], after[1:])))
+    click(box(2))
+    time.sleep(.1)
+    click(middle("document.querySelector('.plus')"))
+    check("+ gives an arrow, not a box", js("return !!S.open.pull && S.open.d.names.length === 4"))
+    names = js("return S.open.d.names")
+    click(box(names.index("Cancel")))
+    settle()
+    check("a click on a box connects it", js("const d = S.open.d; return d.links.some(l => d.names[l[0]] !== 'Pay' && d.names[l[1]] === 'Cancel')"))
+    click(box(0), 2)
+    check("a double click renames", until("document.activeElement.matches('.name')", 2))
+    typed("Buy")
+    page.enter()
+    settle()
+    check("with the new name in the note", "Buy ->" in draft() and "Order" not in draft())
+    links = js("return S.open.d.links.length")
+    click(middle("document.querySelector('.cut')"))
+    settle()
+    check("the x of an arrow deletes it", js("return S.open.d.links.length") == links - 1)
+    js("undo(S.open)")
+    settle()
+    check("undo brings it back", js("return S.open.d.links.length") == links)
+    js("close(); const a = S.parts[2].area; a.focus(); a.selectionStart = a.selectionEnd = 0")
+    for _ in range(4):
+        key("Backspace", 8, commands=["deleteBackward"])
+    check("Backspace never deletes a drawing", js("return S.parts.filter(p => p.d).length") == 1)
+    js("document.querySelector('.gone').click()")
+    settle()
+    check("the red x does", "->" not in draft())
+    js("$('back').click()")
+    settle()
+    check("and Undo brings it back", "Buy ->" in draft())
+    js("$('go').click()")
+    check("organize opens the new note", until("S.cur && $('title').textContent === 'Plan ខ្មែរ' && !S.busy"))
+    settle()
+    check("with its drawing, where you put it", js("return S.parts.filter(p => p.d).length") == 1 and not draft() and
+          abs(js("return S.parts[1].d.spots")[0][1] - js("return S.parts[1].d.spots")[1][1]) > 20)
+    shoot("web-note")
+    js("const a = S.parts[0].area; a.focus(); a.selectionStart = a.value.length")
+    typed("\nbring the report")
+    js("document.activeElement.blur()")
+    settle()
+    file = next(app.store.notes.rglob("*.txt"))
+    check("an edit is saved in the note", "bring the report" in file.read_text(encoding="utf-8"))
+    click(middle("$('title')"))
+    typed("Big plan")
+    page.enter()
+    settle()
+    check("a click on the title renames the note", (app.store.notes / "Work" / "Big plan" / "Big plan.txt").exists() and js("return $('title').textContent") == "Big plan")
+    check("and the page says where its logins are now", js("return text().includes('Big plan)') && !text().includes('Plan ខ្មែរ)')"))
+    js("S.dirty = S.edited = true; save()")
+    settle()
+    check("saving it again makes no second login", "Account 2" not in (app.store.notes / "Work" / "Big plan" / "Big plan.txt").read_text(encoding="utf-8"))
+    js("$('go').click()")
+    check("a PDF is made and opened", until("!$('box').hidden", 20) and opened and opened[0].endswith("Big plan v1.pdf"))
+    js("$('box').hidden = true; $('new').click()")
+    check("a new note is empty", until("!S.cur && !text()"))
+    js("[...document.querySelectorAll('.list h4 button')][0].click()")
+    check("+ on a folder starts a note there", until("S.into === 'Work' && $('title').textContent === 'Untitled'"))
+    js("load(S.notes[0].key)")
+    until("S.cur && !$('throw').hidden && $('throw').textContent === 'Delete'")
+    settle()
+    js("$('throw').click()")
+    check("delete asks first", until("!$('box').hidden && $('box').textContent.includes('Delete “Big plan”')"))
+    js("document.querySelector('#box .danger').click(); document.querySelector('#box .danger').click()")
+    check("and again, not fooled by a double click", js("return !$('box').hidden && $('box').textContent.includes('Are you sure')") and (app.store.notes / "Work" / "Big plan").exists())
+    shoot("web-delete")
+    page.enter()
+    settle()
+    check("Return means no", js("return $('box').hidden") and (app.store.notes / "Work" / "Big plan").exists())
+    app.store.save_note("Work", "Old", "Old", "old words")
+    js("$('new').click()")
+    settle()
+    js("askDelete(S.notes.find(n => n.title === 'Old').key); document.querySelector('#box .danger').click()")
+    time.sleep(.9)
+    js("document.querySelector('#box .danger').click()")
+    settle()
+    check("two answers delete it", not (app.store.notes / "Work" / "Old").exists() and (app.store.root / "Deleted" / "Notes" / "Work" / "Old").exists() and js("return S.notes.length") == 1)
+    js("$('find').value = 'report'; $('find').oninput()")
+    check("search finds words in notes", until("S.found && S.found.length === 1"))
+    js("$('find').value = 'zzz'; $('find').oninput()")
+    check("or nothing", until("S.found && !S.found.length"))
+    js("$('find').value = ''; $('find').oninput(); tab('chat')")
+    typed("when is it?")
+    page.enter()
+    check("chat answers", until("$('said').textContent.includes('It is on Monday.')"))
+    js("tab('tube')")
+    check("YouTube lists videos", until("document.querySelectorAll('.video').length === 1"))
+    shoot("web-youtube")
+    js("tab('notes'); $('gear').click()")
+    check("settings open", until("!$('box').hidden && $('box').textContent.includes('Notes folder')"))
+    js("localStorage.paper = 'Night'; look()")
+    shoot("web-settings")
+    js("$('box').hidden = true")
+    js("const a = S.parts[0].area; a.focus()")
+    typed("<img src=x onerror=document.title='bad'> last words")
+    page.goto("about:blank")
+    time.sleep(.4)
+    check("closing the window saves the last words", "last words" in draft())
+    page.goto(f"http://127.0.0.1:{web.server_port}/#secret")
+    until("S.parts.length")
+    check("and they come back, as plain text", js("return text().includes('last words') && document.title === 'E&C Note'"))
+    page.call("Emulation.setDeviceMetricsOverride", {"width": 640, "height": 480, "deviceScaleFactor": 1, "mobile": False})
+    time.sleep(.2)
+    check("fits a small window", js("return document.documentElement.scrollWidth <= innerWidth"))
+    shoot("web-small")
+    errors = [e["params"]["exceptionDetails"].get("exception", {}).get("description", "?") for e in browser.events if e["method"] == "Runtime.exceptionThrown"]
+    check(f"no errors in the page {errors[:2]}", not errors)
+    web.shutdown()
+print(f"{passed} passed, {failed} failed")
+sys.exit(bool(failed))

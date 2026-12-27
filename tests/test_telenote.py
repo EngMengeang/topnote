@@ -1,0 +1,887 @@
+import json
+import sys
+import os
+import tempfile
+import threading
+import unittest
+import urllib.error
+from contextlib import contextmanager
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import chrome_engine
+import youtube
+import gemini
+import net
+import notes as library
+import pdf
+import secrets_guard
+import server as bar_server
+from core import App
+from settings import Settings
+from storage import Store, safe_name
+
+core_folder = Path(pdf.__file__).parent
+
+
+def hide(text):
+    return secrets_guard.redact(text, lambda: "[X]")[0]
+
+
+def answer(topic="Work", title="Plan", body="Summary\nDone.", needed=()):
+    return {"topic": topic, "title": title, "body": body, "passwords_needed": list(needed)}
+
+
+class Secrets(unittest.TestCase):
+    def test_hidden(self):
+        for text in ["pass: Abc@123", "Password = my secret phrase", "password is Abc123",
+                     "ពាក្យសម្ងាត់: abc999", "PIN: 4821", "card 4111 1111 1111 1111", "ftp://bob:hunter2@host"]:
+            out = hide(text)
+            self.assertIn("[X]", out, text)
+            for secret in ["Abc", "secret phrase", "abc999", "4821", "4111", "hunter2"]:
+                self.assertNotIn(secret, out, text)
+
+    def test_left_alone(self):
+        for text in ["we need the admin password", "pass the report to Dara", "compass: north"]:
+            self.assertEqual(hide(text), text)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.store = Store(self.dir.name)
+        self.app = App(self.store, {"GEMINI_API_KEY": "k"})
+        self.seen = []
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def send(self, text):
+        return self.app.request({"text": text})
+
+    def end(self, note):
+        def fake(draft, folders, key, model):
+            self.seen.append(draft)
+            return note
+        with mock.patch.object(gemini, "organize", fake):
+            return self.send("/end")
+
+    def notes(self):
+        return list(self.store.notes.rglob("*.txt"))
+
+    def passwords(self):
+        return "".join(p.read_text(encoding="utf-8") for p in self.store.passnotes.rglob("*.txt"))
+
+
+class Notes(Base):
+    def test_end_hides_passwords_and_offers_buttons(self):
+        self.send("login pass: Zebra#991")
+        reply = self.send("also need the database password")
+        self.assertEqual(reply["draft"], 2)
+        result = self.end(answer("Server", "Meeting", "Log in: [PASSNOTE:1]", ["database"]))
+        self.assertNotIn("Zebra", self.seen[0] + result["message"] + self.notes()[0].read_text(encoding="utf-8"))
+        self.assertIn("Account 2 in server_pass.txt", result["message"])
+        self.assertEqual(result["draft"], 0)
+        self.assertEqual(result["choices"][0]["label"], "✅ Approve and make PDF")
+        self.assertTrue(Path(result["choices"][1]["path"]).is_file())
+
+    def test_failure_keeps_draft(self):
+        self.send("hello")
+        with mock.patch.object(gemini, "organize", side_effect=net.NetError("HTTP 429")):
+            self.send("/end")
+        self.assertIn("hello", self.store.read_draft())
+        self.assertEqual(self.notes(), [])
+
+    def test_accounts_never_reach_ai(self):
+        self.send("deploy /account a@x.com Zebra991 /account Server: b@x.com hunter2")
+        result = self.end(answer("Khmer OCR", "T", "Deploy."))
+        passwords = self.passwords()
+        self.assertIn("Account 1\na@x.com Zebra991", passwords)
+        self.assertIn("Account 2 - Server\nb@x.com hunter2", passwords)
+        public = "".join(self.seen) + result["message"] + self.notes()[0].read_text(encoding="utf-8")
+        for secret in ["Zebra991", "hunter2"]:
+            self.assertNotIn(secret, public)
+
+    def test_private_and_cancel_keep_accounts(self):
+        with mock.patch.object(gemini, "organize", side_effect=AssertionError):
+            self.send("/account a@x.com Zebra991")
+            self.send("/private Work: vpn /account b@x.com Lion55")
+            self.send("/cancel")
+        self.assertIn("Lion55", self.passwords())
+        self.assertIn("Zebra991", (self.store.passnotes / "Unsorted").rglob("*.txt").__next__().read_text())
+
+    def open_note(self):
+        reply = self.send("/help")
+        return reply["notes"][0]["key"], self.app.request({"action": "open:" + reply["notes"][0]["key"]})
+
+    def test_read_and_edit_a_saved_note(self):
+        self.send("first")
+        self.end(answer())
+        key, opened = self.open_note()
+        self.assertEqual(opened["note"]["body"], "Summary\nDone.")
+        reply = self.app.request({"note": key, "body": "Summary\nChanged.\npass: Zebra991\n/account a@x.com Lion55"})
+        text = self.notes()[0].read_text(encoding="utf-8")
+        self.assertIn("Changed.", text)
+        self.assertIn("Date: ", text)
+        for secret in ["Zebra991", "Lion55"]:
+            self.assertNotIn(secret, text + reply["body"])
+        self.assertIn("Lion55", self.passwords())
+        self.app.request({"note": key, "body": reply["body"]})  # saving again adds no new accounts
+        self.assertEqual(self.passwords().count("Account "), 2)
+        self.app.request({"note": key, "body": "  "})
+        self.assertIn("Changed.", self.notes()[0].read_text(encoding="utf-8"))
+
+    def test_pdf_button(self):
+        self.send("x")
+        action = self.end(answer())["choices"][0]["action"]
+        with mock.patch.object(pdf, "make_pdf", return_value=b"%PDF-1.4"):
+            result = self.app.request({"action": action})
+        self.assertEqual(Path(result["choices"][0]["path"]).suffix, ".pdf")
+
+    def test_editing_makes_the_next_pdf_version(self):
+        self.send("x")
+        action = self.end(answer())["choices"][0]["action"]
+        with mock.patch.object(pdf, "make_pdf", side_effect=[b"one", b"two"]):
+            self.app.request({"action": action})
+            self.app.request({"action": action})  # unchanged: no new version
+            first = self.notes()[0].with_name("Plan v1.pdf")
+            os.utime(first, (1, 1))
+            key, _ = self.open_note()
+            self.app.request({"note": key, "body": "New text"})  # saved, still writing
+            self.assertFalse(first.with_name("Plan v2.pdf").exists())
+            self.app.request({"note": key, "body": "New text", "done": True})
+        self.assertEqual(first.read_bytes(), b"one")
+        self.assertEqual(first.with_name("Plan v2.pdf").read_bytes(), b"two")
+
+    def test_page_shows_lines_in_order_without_secrets(self):
+        self.send("first line")
+        reply = self.send("login pass: Zebra991")
+        self.assertEqual(reply["page"], "first line\nlogin pass: [password hidden]")
+
+    def test_page_can_be_edited_and_emptied(self):
+        page = lambda text: self.app.request({"page": text})
+        self.assertEqual(page("a\nlogin pass: Zebra991\n/help\n")["page"], "a\nlogin pass: [password hidden]")
+        stored = self.app.store.read_draft()
+        self.assertNotIn("Zebra991", stored)
+        reply = page("changed\nlogin pass: [password hidden]\n/account me@x.com Hunter2x")
+        self.assertEqual(reply["page"], "changed\nlogin pass: [password hidden]\n[account saved]")
+        self.assertIn("[PASSNOTE:1]", self.app.store.read_draft())
+        self.assertNotIn("Hunter2x", self.app.store.read_draft())
+        self.assertEqual(page("")["draft"], 0)
+
+    def test_list_and_search_for_the_bar(self):
+        self.send("x")
+        self.end(answer("Exams", "Plan", "Bring the blue calculator."))
+        note = self.send("/help")["notes"][0]
+        self.assertRegex(note["color"], r"^#[0-9a-f]{6}$")
+        self.assertRegex(note["when"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
+        self.assertEqual(note["pdf"], "")
+        self.assertEqual(self.app.request({"search": "CALCULATOR exams"})["found"], [note["key"]])
+        self.assertEqual(self.app.request({"search": "banana"})["found"], [])
+
+    def test_names_stay_inside(self):
+        for bad in ["../../etc", "/tmp/x", "..", ""]:
+            name = safe_name(bad, "General")
+            self.assertNotIn("/", name)
+            self.assertFalse(name.startswith("."))
+
+
+class Chat(Base):
+    def ask(self, question, said=None, **more):
+        def fake(prompt, key, model):
+            self.seen.append(prompt)
+            return said or {"body": "**Friday** at 8", "notes": [1]}
+        with mock.patch.object(gemini, "answer", fake):
+            return self.app.request({"ask": {"question": question, **more}})
+
+    def fill(self):
+        self.store.save_note("Exams", "IR", "IR exam", "Information retrieval exam is on Friday at 8.")
+        self.store.save_note("Work", "Server", "Server", "Restart it on Monday. ផែនការប្រជុំថ្ងៃច័ន្ទ")
+
+    def test_answers_from_the_right_note(self):
+        self.fill()
+        reply = self.ask("When is my exam?")
+        self.assertEqual((reply["answer"], [s["title"] for s in reply["sources"]]), ("Friday at 8", ["IR exam"]))
+        self.assertIn("Friday at 8.", self.seen[0])
+        self.assertNotIn("Restart it", self.seen[0])
+        self.ask("ប្រជុំថ្ងៃណា")
+        self.assertIn("Restart it", self.seen[1])
+
+    def test_secrets_and_private_notes_never_reach_the_ai(self):
+        self.send("/private Exams: exam salary talk Tiger7")
+        self.send("/private exam diary Panda8")
+        self.end(answer("Exams", "Exam portal", "Exam portal login [PASSNOTE:1]", ["exam portal"]))
+        self.send("exam portal /account Portal: me@x.com Lion55")
+        self.end(answer("Exams", "Exam portal", "Exam portal [ACCOUNT:1]"))
+        self.store.save_note("Exams", "By hand", "By hand", "exam wifi password: Zebra991")
+        self.ask("exam password: Hippo66", history=[["login pass: Koala44", "ok"]])
+        self.ask("exam /account x@y.com Otter33")
+        for secret in ["Tiger7", "Panda8", "salary", "diary", "Lion55", "me@x.com", "Zebra991", "Hippo66", "Koala44", "Otter33", "x@y.com", "_pass.txt", self.dir.name]:
+            self.assertNotIn(secret, "".join(self.seen[-2:]), secret)
+        self.assertIn("Exam portal", self.seen[-1])
+
+    def test_the_ai_draws(self):
+        def draw(said, **wanted):
+            with mock.patch.object(gemini, "answer", lambda prompt, key, model: self.seen.append(prompt) or {"body": said}):
+                return self.app.request({"visualize": wanted})
+        self.assertEqual(draw("```\n1. A b -> C\n- C --> D\nC → E\nC -> C\n```\nHope this helps", want="x"), {"text": "A b -> C\nC -> D\nC -> E"})
+        self.assertEqual(draw("A -> B", want="x"), {"text": "A -> B ->"})
+        self.assertIn("failed", draw("I cannot", want="x"))
+        self.assertIn("Improve it", (draw("A -> B", now="A -> B ->"), self.seen[-1])[1])
+        draw("A -> B", want="login password: Tiger7")
+        self.assertNotIn("Tiger7", self.seen[-1])
+        count = len(self.seen)
+        self.assertIn("login", draw("A -> B", now="A -> password: Tiger7 -> B")["failed"])
+        self.send("/private Exams: diary")
+        key = next(n["key"] for n in self.app.request({"text": ""})["notes"])
+        self.assertIn("private", draw("A -> B", now="A -> B ->", open=key)["failed"])
+        self.assertEqual(len(self.seen), count)
+
+    def test_this_note_is_the_open_one(self):
+        self.fill()
+        key = next(n["key"] for n in self.app.request({"text": ""})["notes"] if n["title"] == "Server")
+        self.ask("Summarize this note", open=key)
+        self.assertIn("Note 1: Server (folder Work", self.seen[0])
+        self.assertIn("open on the screen now", self.seen[0])
+
+    def test_private_note_stays_private_after_editing(self):
+        key = self.send("/private Work: salary talk")["choices"][0]["action"][4:]
+        self.app.request({"note": key, "body": "salary talk with Dara", "done": True})
+        self.ask("What is in this salary note?", open=key)
+        self.assertNotIn("Dara", self.seen[0])
+
+    def test_notes_can_stay_out(self):
+        self.fill()
+        self.ask("When is my exam?", notes=False)
+        self.assertNotIn("IR exam", self.seen[0])
+
+    def test_failure_and_busy(self):
+        with mock.patch.object(gemini, "answer", side_effect=net.NetError("HTTP 429")):
+            self.assertIn("did not answer", self.app.request({"ask": {"question": "x"}})["failed"])
+        self.send("a rough line")
+        with self.app.ai:
+            self.assertIn("busy", self.ask("x")["failed"])
+            self.assertIn("kept your draft", self.send("/end")["message"])
+        self.assertIn("a rough line", self.store.read_draft())
+        self.assertIn("answer", self.ask("x"))  # free again
+
+    def test_saving_works_while_it_thinks(self):
+        def slow(prompt, key, model):
+            self.app.request({"page": "written meanwhile"})
+            return {"body": "ok", "notes": []}
+        with mock.patch.object(gemini, "answer", slow):
+            self.app.request({"ask": {"question": "x"}})
+        self.assertIn("written meanwhile", self.store.read_draft())
+
+    def test_keep_an_answer(self):
+        self.fill()
+        source = self.ask("When is my exam?")["sources"][0]["key"]
+        reply = self.app.request({"keep": {"question": "When is my exam?", "answer": "Friday. pass: Zebra991", "source": source}})
+        self.assertTrue(reply["choices"][0]["action"].startswith("pdf:"))
+        text = next(p for p in self.notes() if "When is" in p.name).read_text(encoding="utf-8")
+        self.assertIn("Topic: Exams", text)
+        self.assertNotIn("Zebra991", text)
+
+
+class PickedFolder(unittest.TestCase):
+    def test_the_folder_you_pick_wins(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Store(folder)
+            store.save_note("Computer Vision", "a", "a", "x")
+            app = App(store, {"GEMINI_API_KEY": "k"})
+            made = lambda *a: {"topic": "Work", "title": "New", "body": "text", "passwords_needed": ["portal"]}
+            for into, topic in [("Computer Vision", "Computer Vision"), ("", "Work"), ("../outside", "Work"), ("Gone", "Work")]:
+                app.request({"page": "an idea"})
+                with mock.patch.object(gemini, "organize", made):
+                    reply = app.request({"text": "/end", "into": into})
+                self.assertIn(f"Saved in folder: {topic}\n", reply["message"], into)
+            self.assertEqual(store.topics(), ["Computer Vision", "Work"])
+            self.assertTrue((Path(folder) / "Passnotes" / "Computer Vision" / "New").is_dir())  # its logins are there too
+
+
+class Renaming(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.root = Path(self.folder.name).resolve()
+        self.store = Store(self.root)
+        self.app = App(self.store, {"GEMINI_API_KEY": "k"})
+        for title in ("Plan", "Plan v2 idea"):
+            topic, name = self.store.new_folder("My Work", title)
+            file, number = self.store.add_account(topic, name, "", "me Lion55")
+            self.store.save_note(topic, name, title, f"Topic: My Work\nLogin: {self.app.reference(file, number)}")
+            (self.root / f"Notes/My Work/{name}/{name} v1.pdf").write_bytes(b"pdf")
+        self.store.save_note("Exams", "Plan", "Plan", "x")
+
+    def key(self, note_id):
+        return self.app.note_key(note_id)
+
+    def all(self):
+        return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+    def ask(self, **wanted):
+        return self.app.request({"rename": wanted})
+
+    def test_a_note(self):
+        reply = self.ask(note=self.key("My Work/Plan/Plan.txt"), name="  Khmer / គម្រោង ")
+        new = "Khmer គម្រោង"
+        self.assertEqual(reply["keys"], {self.key("My Work/Plan/Plan.txt"): self.key(f"My Work/{new}/{new}.txt")})
+        files = self.all()
+        text = files[f"Notes/My Work/{new}/{new}.txt"].decode()
+        self.assertTrue(text.startswith(f"{new}\nDate: "))
+        self.assertIn(f"my_work_pass.txt (folder {self.root}/Passnotes/My Work/{new})", text)
+        self.assertIn(f"Notes/My Work/{new}/{new} v1.pdf", files)
+        self.assertIn(b"Lion55", files[f"Passnotes/My Work/{new}/my_work_pass.txt"])
+        self.assertFalse([f for f in files if "/Plan/" in f and "My Work" in f])
+        self.assertIn("Passnotes/My Work/Plan v2 idea)", files["Notes/My Work/Plan v2 idea/Plan v2 idea.txt"].decode())  # the other one is not touched
+
+    def test_a_used_name_gets_a_number(self):
+        self.assertEqual(self.ask(note=self.key("My Work/Plan/Plan.txt"), name="plan V2 idea")["name"], "plan V2 idea (2)")
+        self.assertEqual(self.ask(note=self.key("Exams/Plan/Plan.txt"), name="PLAN")["name"], "PLAN")  # only capital letters
+        self.assertIn("Notes/Exams/PLAN/PLAN.txt", self.all())
+
+    def test_a_folder(self):
+        reply = self.ask(folder="My Work", name="Job")
+        self.assertEqual((reply["name"], len(reply["keys"])), ("Job", 2))
+        files = self.all()
+        text = files["Notes/Job/Plan/Plan.txt"].decode()
+        self.assertIn("\nTopic: Job\n----", text)
+        self.assertIn("\n\nTopic: My Work\n", text)  # what you wrote yourself stays
+        self.assertIn(f"job_pass.txt (folder {self.root}/Passnotes/Job/Plan)", text)
+        self.assertIn(b"Lion55", files["Passnotes/Job/Plan/job_pass.txt"])
+        self.assertFalse([f for f in files if "My Work" in f])
+        self.assertEqual({n["topic"] for n in reply["notes"]}, {"Job", "Exams"})
+        self.assertEqual(self.ask(folder="Exams", name="exams")["name"], "exams")
+
+    def test_refused_names_change_nothing(self):
+        self.store.save_note("Private", "Diary", "Diary", "mine")
+        before = self.all()
+        for wanted in [dict(folder="My Work", name="EXAMS"), dict(folder="My Work", name=" ../ "), dict(folder="My Work", name="password: Lion55secret"),
+                       dict(folder="Private", name="Open"), dict(folder="Gone", name="x"), dict(note="gone", name="x"), dict(note=self.key("Exams/Plan/Plan.txt"), name="")]:
+            reply = self.ask(**wanted)
+            self.assertNotIn("name", reply, wanted)
+            self.assertTrue(reply["message"], wanted)
+        self.assertEqual(self.all(), before)
+
+    def test_a_failure_puts_everything_back(self):
+        before = self.all()
+        real = Path.replace
+        for wanted in [dict(folder="My Work", name="Job"), dict(note=self.key("My Work/Plan/Plan.txt"), name="New")]:
+            for allowed in (0, 1) if "folder" in wanted else (0,):
+                calls = []
+
+                def broken(path, target):
+                    calls.append(path)
+                    if len(calls) > allowed:
+                        raise OSError(28, "No space left")
+                    return real(path, target)
+
+                with mock.patch.object(Path, "replace", broken):
+                    reply = self.ask(**wanted)
+                self.assertIn("everything is as it was", reply["message"])
+                self.assertEqual({k: v for k, v in self.all().items() if not k.endswith(".saving")}, before)
+                self.assertEqual(self.all().keys(), before.keys())  # nothing half written is left
+
+    def test_your_title_wins_over_the_ai(self):
+        made = lambda *a: {"topic": "Work", "title": "AI title", "body": "text", "passwords_needed": []}
+        for title, wanted in [("My idea", "My idea"), ("", "AI title")]:
+            self.app.request({"page": "an idea"})
+            with mock.patch.object(gemini, "organize", made):
+                self.app.request({"text": "/end", "title": title})
+            self.assertIn(f"Notes/Work/{wanted}/{wanted}.txt", self.all())
+
+
+class Pipelines(unittest.TestCase):
+    def html(self, body):
+        import pdf
+        return pdf.blocks_html(body)
+
+    def test_a_branch_is_one_drawing(self):
+        shown = self.html("Flow\nA -> B -> C\nB -> D\n\nDetails\n- one")
+        self.assertEqual((shown.count('class="drawing"'), shown.count('class="step"'), shown.count('class="tip"')), (1, 4, 3))
+        self.assertIn("<li>one</li>", shown)
+
+    def test_two_boxes_and_one_box(self):
+        self.assertEqual(self.html("text\n\nA -> B ->").count('class="step"'), 2)
+        self.assertEqual(self.html("Flow\nA ->").count('class="step"'), 1)
+
+    def test_sentences_with_arrows_stay_text(self):
+        self.assertNotIn("drawing", self.html("Details\n- price 10 -> 12\n- old -> new\n\nfrom a -> b"))
+
+    def test_boxes_stay_where_you_put_them(self):
+        import pdf
+        import pipeline
+        layout = {"boxes": [[0, 0], [300, 200], [40, 400]], "bends": [[0, 1, 80, -60]], "names": []}
+        code = pipeline.key(["C", "A", "B"])
+        self.assertEqual(pipeline.clean_layout(code, layout), layout)
+        boxes, _, arrows, size = pipeline.placed(["C", "A", "B"], [(1, 2), (2, 0)], *pipeline.places(["C", "A", "B"], [(1, 2), (2, 0)], {code: layout}, ""))
+        self.assertEqual((round(boxes[2][0] - boxes[1][0]), round(boxes[0][1] - boxes[1][1])), (300, 400))
+        self.assertEqual(len(arrows), 2)
+        body = "Flow\nA -> B -> C"
+        self.assertNotEqual(pdf.blocks_html(body), pdf.blocks_html(body, layouts={code: layout}))
+        self.assertEqual(len(pipeline.used(body, {code: layout}, "")), 1)
+        self.assertEqual(pipeline.used(body, {code: layout}, "abc"), [])  # another note with the same names
+        self.assertEqual(len(pipeline.used(body, {code[:64]: layout}, "abc")), 1)  # saved by the first version
+
+    def test_a_renamed_box_does_not_lose_the_others(self):
+        import pipeline
+        names = ["A", "B", "C"]
+        code = lambda n: pipeline._hash(n)[:8]
+        saved = {pipeline.key(names, "ab"): {"boxes": [[0, 0], [300, 200], [40, 400]], "bends": [[0, 1, 80, -60]], "names": [code(n) for n in names]}}
+        spots, bends, _ = pipeline.places(["A", "New", "C"], [(0, 1), (1, 2)], saved, "ab")
+        self.assertEqual((spots[0], spots[2]), ((0, 0), (40, 400)))
+        self.assertEqual(bends, {})
+        self.assertIsNone(pipeline.places(["X", "Y", "C"], [(0, 1)], saved, "ab"))
+        saved[pipeline.key(["A", "New", "C"], "ab")] = {"boxes": [], "bends": [], "names": []}
+        self.assertIsNone(pipeline.places(["A", "New", "C"], [(0, 1)], saved, "ab"))  # you chose neat rows
+
+    def test_a_loose_arrow_is_in_the_pdf(self):
+        import pdf
+        import pipeline
+        code, layout = pipeline.key(["A", "B", "C"]), {"boxes": [[0, 0], [300, 0], [600, 0]], "bends": [], "names": [], "loose": [[1, 1, 320, 200]]}
+        self.assertEqual(pipeline.clean_layout(code, layout), layout)
+        self.assertIsNone(pipeline.clean_layout(code, {**layout, "loose": [[3, 1, 0, 0]]}))
+        self.assertEqual(pdf.blocks_html("Flow\nA -> B -> C", layouts={code: layout}).count('class="tip"'), 3)
+
+    def test_only_numbers_are_saved_for_a_drawing(self):
+        import pipeline
+        code = pipeline.key(["A"])
+        for bad in ({"boxes": [["x", 1]], "bends": []}, {"boxes": [[1, float("nan")]], "bends": []}, {"boxes": []}, "text", None):
+            self.assertIsNone(pipeline.clean_layout(code, bad))
+        self.assertIsNone(pipeline.clean_layout("../x", {"boxes": [[1, 1]], "bends": []}))
+
+    def test_names_are_safe(self):
+        self.assertNotIn("<img", self.html("Flow\n<img src=x> -> b -> c"))
+
+    def test_boxes_never_cover_each_other(self):
+        import random
+
+        import pipeline
+        random.seed(4)
+        for _ in range(300):
+            names = [f"Box {i}" for i in range(random.randint(1, 9))]
+            links = list({(a, b) for a, b in ((random.randrange(len(names)), random.randrange(len(names))) for _ in range(10)) if a != b})
+            for down in (True, False):
+                boxes, (w, h), arrows, size = pipeline.plan(names, links, down)
+                self.assertEqual(len(arrows), len(links))
+                for i, (x, y) in enumerate(boxes):
+                    self.assertTrue(0 <= x <= size[0] - w and 0 <= y <= size[1] - h)
+                    self.assertFalse([1 for a, b in boxes[:i] if abs(a - x) < w and abs(b - y) < h])
+
+
+class MovedBoxes(Base):
+    def test_moving_a_box_makes_a_new_pdf(self):
+        import pdf
+        import pipeline
+        path = self.app.store.notes / "Work/Plan/Plan.txt"
+        path.parent.mkdir(parents=True)
+        path.write_text("Plan\nTopic: Work\nDate: Sunday, 27 December 2026, 10:00\n" + "-" * 40 + "\nFlow\nA -> B -> C\n", encoding="utf-8")
+        note = self.app.note_key("Work/Plan/Plan.txt")
+        code, layout = pipeline.key(["A", "B", "C"], note), {"boxes": [[0, 0], [200, 90], [400, 0]], "bends": [], "names": []}
+        made = lambda: len(list(path.parent.glob("*.pdf")))
+        with mock.patch.object(pdf, "make_pdf", return_value=b"%PDF-1.4") as make:
+            counts = []
+            for change in (None, None, layout, layout, "tidy"):
+                if change:
+                    self.app.request({"drawing": code, "layout": None if change == "tidy" else change})
+                self.app.request({"text": "/pdf Plan"})
+                counts.append(made())
+        self.assertEqual(counts, [1, 1, 2, 2, 3])
+        self.assertEqual(make.call_args_list[1].args[3], {code: layout})
+        self.assertEqual(self.app.request({"drawings": True})["drawings"], {})
+
+    def test_a_deleted_drawing_can_come_back(self):
+        layout = {"boxes": [[0, 0], [200, 90]], "bends": [], "names": []}
+        self.app.request({"removed": {"text": "A -> B ->", "layout": layout}})
+        self.assertEqual(self.app.request({"drawings": True})["removed"], {"text": "A -> B ->", "layout": layout})
+        self.app.request({"page": "x"})
+        self.assertEqual(self.app.request({"text": "/cancel"})["removed"], {})
+
+    def test_drawings_stay_with_their_note(self):
+        import pipeline
+        layout = {"boxes": [[0, 0], [200, 90]], "bends": [], "names": []}
+        rough = pipeline.key(["A", "B"])
+        self.app.request({"drawing": rough, "layout": layout})
+        self.app.request({"page": "A -> B ->\n"})
+        with mock.patch("gemini.organize", return_value={"topic": "Work", "title": "Plan", "body": "Flow\nA -> B ->"}):
+            reply = self.app.request({"text": "/end"})
+        first = pipeline.key(["A", "B"], self.app.note_key("Work/Plan/Plan.txt"))
+        self.assertEqual(reply["drawings"], {first: layout})
+        reply = self.app.request({"rename": {"note": first[65:], "name": "Better"}})
+        self.assertEqual(reply["drawings"], {pipeline.key(["A", "B"], self.app.note_key("Work/Better/Better.txt")): layout})
+        reply = self.app.request({"rename": {"folder": "Work", "name": "Job"}})
+        self.assertEqual(reply["drawings"], {pipeline.key(["A", "B"], self.app.note_key("Job/Better/Better.txt")): layout})
+        self.app.request({"drawing": rough, "layout": layout})
+        self.app.request({"page": "A -> B ->\n"})
+        self.assertNotIn(rough, self.app.request({"text": "/cancel"})["drawings"])
+
+
+class Suggestions(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.store = Store(self.folder.name)
+        self.app = App(self.store, {"GEMINI_API_KEY": "k"})
+
+    def ask(self, key="", said="1. ranking lesson\n- \"ML exam tips\"\n\nthird one\nfourth one"):
+        prompts, paths = [], []
+
+        def answer(prompt, *_):
+            prompts.append(prompt)
+            if isinstance(said, Exception):
+                raise said
+            return {"body": said, "notes": []}
+
+        def fetch(path, own=False, secret=False):
+            paths.append((path, own, secret))
+            return [{"id": path[-5:] + str(i), "title": "t", "by": "", "length": "9:00", "list": i == 0} for i in range(3)]
+
+        with mock.patch.object(gemini, "answer", answer), mock.patch.object(youtube, "fetch", fetch):
+            return self.app.request({"youtube": {"do": "note", "note": key}}), prompts, paths
+
+    def key(self, title):
+        import notes
+        return self.app.note_key(next(n["id"] for n in notes.load_notes(self.store.root) if n["title"] == title))
+
+    def test_videos_for_a_note(self):
+        self.store.save_note("Exams", "IR", "IR exam", "Revise ranking\npassword: Lion55secret")
+        reply, prompts, paths = self.ask(self.key("IR exam"))
+        self.assertIn("Revise ranking", prompts[0])
+        self.assertNotIn("Lion55secret", prompts[0])
+        self.assertEqual(sorted(p[0].split("=")[1] for p in paths), ["ML+exam+tips", "ranking+lesson", "third+one"])
+        self.assertTrue(all(secret and not own for _, own, secret in paths))  # never in the YouTube history
+        self.assertEqual(len(reply["items"]), 6)  # no playlists
+        self.assertEqual(self.ask(self.key("IR exam"))[1], [])  # the AI reads a note once
+
+    def test_private_notes_are_never_sent(self):
+        import notes
+        self.store.save_note("Home", "P", "My secret plan", "a long private text about something", mark=notes.PRIVATE)
+        reply, prompts, paths = self.ask(self.key("My secret plan"))
+        self.assertEqual((prompts, paths, reply["items"]), ([], [], []))
+        self.assertIn("private", reply["problem"])
+
+    def test_a_private_line_on_the_page_is_never_sent(self):
+        self.app.request({"page": "learn about airflow pipelines\n/private Home: my hidden diary\n/account Lion55 secret"})
+        _, prompts, _ = self.ask("")
+        self.assertIn("airflow", prompts[0])
+        self.assertNotIn("diary", prompts[0])
+        self.assertNotIn("Lion55", prompts[0])
+
+    def test_a_silent_ai_sends_nothing_to_youtube(self):
+        self.store.save_note("Exams", "IR", "IR exam", "Revise ranking and evaluation")
+        reply, _, paths = self.ask(self.key("IR exam"), net.NetError("HTTP 429"))
+        self.assertEqual(paths, [])
+        self.assertTrue(reply["problem"])
+        self.assertIn("problem", self.ask("nothing")[0])
+        self.assertIn("Write a little", self.ask("")[0]["problem"])
+
+    def test_songs_are_only_songs(self):
+        items = [{"id": str(i), "title": "t", "by": "", "length": length, "list": False} for i, length in enumerate(["3:40", "1:42:04", "0:20", "45:00", ""])]
+        with mock.patch.object(youtube, "account", lambda: True), mock.patch.object(youtube, "fetch", lambda *a, **k: items):
+            self.assertEqual([x["id"] for x in youtube.request({"do": "songs"})["items"]], ["0"])
+
+
+class YouTubeTab(unittest.TestCase):
+    PAGE = """<script>var ytInitialData = {"a": [
+      {"videoRenderer": {"videoId": "aaaaaaaaaaa", "title": {"runs": [{"text": "Song {1}"}]}, "ownerText": {"runs": [{"text": "Band"}]}, "lengthText": {"simpleText": "3:20"}}},
+      {"videoRenderer": {"videoId": "live0000000", "title": {"runs": [{"text": "Live"}]}}},
+      {"lockupViewModel": {"contentId": "PLx", "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST", "metadata": {"lockupMetadataViewModel": {"title": {"content": "Study"}}}}},
+      {"playlistVideoRenderer": {"videoId": "bbbbbbbbbbb", "title": {"runs": [{"text": "Two"}]}, "lengthText": {"simpleText": "1:00"}}}]};</script>"""
+
+    def test_reads_a_page(self):
+        items = youtube.read_list(self.PAGE)
+        self.assertEqual([(x["id"], x["title"], x["list"]) for x in items],
+                         [("aaaaaaaaaaa", "Song {1}", False), ("PLx", "Study", True), ("bbbbbbbbbbb", "Two", False)])
+        self.assertEqual((items[0]["by"], items[0]["length"]), ("Band", "3:20"))
+        self.assertEqual(youtube.read_list("<html>no data</html>"), [])
+
+    def ask(self, pages, **wanted):
+        page = mock.MagicMock()
+        page.evaluate.side_effect = pages
+
+        @contextmanager
+        def chrome():
+            yield page
+
+        with mock.patch.object(chrome_engine, "chrome_page", chrome), mock.patch.dict(youtube._known, clear=not wanted.pop("again", False)):
+            return youtube.request(wanted), [c.args[0] for c in page.goto.call_args_list], [c.args[1] for c in page.evaluate.call_args_list]
+
+    def test_uses_the_login_it_has(self):
+        reply, visited, asked = self.ask([self.PAGE, self.PAGE + '"LOGGED_IN":true'], do="liked")
+        self.assertEqual([x["id"] for x in reply["items"]], ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+        self.assertIn(youtube.LOGIN, visited)
+        self.assertEqual(self.ask([self.PAGE + '"LOGGED_IN":true'], do="lists")[0]["items"][0]["title"], "Study")
+        self.assertEqual(self.ask([self.PAGE], do="search", words="a b&c")[2], ["/results?search_query=a+b%26c"])
+
+    def test_remembers_a_list_for_a_while(self):
+        page = mock.MagicMock()
+        page.evaluate.side_effect = [self.PAGE, "", self.PAGE]
+        with mock.patch.object(chrome_engine, "chrome_page", lambda: contextmanager(lambda: iter([page]))()), mock.patch.dict(youtube._known, clear=True):
+            self.assertEqual(youtube.fetch("/a"), youtube.fetch("/a"))
+            self.assertEqual(page.evaluate.call_count, 1)
+            self.assertEqual(youtube.fetch("/b"), [])  # nothing found is asked again
+            self.assertEqual(len(youtube.fetch("/b")), 3)
+
+    def test_failure(self):
+        self.assertIn("did not answer", self.ask([OSError()], do="search", words="x")[0]["problem"])
+
+
+class Delete(Base):
+    def files(self):
+        return sorted(p.relative_to(self.store.root).as_posix() for p in self.store.root.rglob("*") if p.is_file())
+
+    def make(self, topic, title):
+        topic, name = self.store.new_folder(topic, title)
+        self.store.add_account(topic, name, "mail", "secret")
+        path = self.store.save_note(topic, name, title, "words")
+        (path.parent / f"{name} v1.pdf").write_bytes(b"pdf")
+        return self.app.note_key(path.relative_to(self.store.notes).as_posix())
+
+    def test_goes_to_the_deleted_folder_with_everything(self):
+        first, other = self.make("Work", "Plan"), self.make("Home", "Food")
+        reply = self.app.request({"delete": first})
+        self.assertEqual((reply["deleted"], [n["title"] for n in reply["notes"]]), (first, ["Food"]))
+        self.assertEqual([f for f in self.files() if f.startswith("Deleted")],
+                         ["Deleted/Notes/Work/Plan/Plan v1.pdf", "Deleted/Notes/Work/Plan/Plan.txt", "Deleted/Passnotes/Work/Plan/work_pass.txt"])
+        self.assertEqual(self.store.topics(), ["Home"])  # the empty folder is gone
+        self.assertIn("can't find", self.app.request({"delete": first})["message"])
+        self.assertNotIn("deleted", self.app.request({"delete": "../../x"}))
+        self.app.request({"delete": self.make("Work", "Plan")})  # the same name again
+        self.assertTrue((self.store.root / "Deleted/Notes/Work/Plan (2)/Plan.txt").exists())
+        self.assertTrue((self.store.root / "Deleted/Passnotes/Work/Plan (2)/work_pass.txt").exists())
+        self.assertEqual([n["key"] for n in self.app.request({"search": "words"})["notes"]], [other])
+
+    def test_a_failure_changes_nothing(self):
+        key, before = self.make("Work", "Plan"), self.files()
+        real = Path.rename
+
+        def broken(old, new):
+            if "Passnotes" not in str(old) and "Deleted" in str(new):
+                raise OSError(13, "Permission denied")
+            return real(old, new)
+
+        with mock.patch.object(Path, "rename", broken):
+            reply = self.app.request({"delete": key})
+        self.assertNotIn("deleted", reply)
+        self.assertEqual((self.files(), len(reply["notes"])), (before, 1))
+
+    def test_a_file_put_there_by_hand(self):
+        (self.store.notes / "Mine").mkdir()
+        (self.store.notes / "Mine" / "a.txt").write_text("one")
+        (self.store.notes / "Mine" / "b.txt").write_text("two")
+        self.app.request({"delete": self.app.note_key("Mine/a.txt")})
+        self.assertEqual(self.files(), ["Deleted/Notes/Mine/a.txt", "Notes/Mine/b.txt"])
+
+
+class ChromeMode(unittest.TestCase):
+    def test_reads_only_the_answer(self):
+        prompt = chrome_engine.build_prompt('{"id": "other", "body": "x"}', [], "tn1")
+        self.assertIsNone(chrome_engine.find_note(prompt, "tn1"))
+        text = 'json\n{"id": "tn1", "topic": "Work", "title": "T", "body": "a\\nb", "passwords_needed": []}'
+        self.assertEqual(chrome_engine.find_note(prompt + text, "tn1")["body"], "a\nb")
+
+
+    def test_tries_other_words_when_google_refuses(self):
+        page, asked = mock.MagicMock(), []
+        page.addresses.return_value = []
+        page.text.side_effect = lambda: (
+            '{"id": "%s", "body": "done"}' % asked[1][1] if len(asked) > 1 and asked[0][0] != "never" else chrome_engine.REFUSED)
+
+        @contextmanager
+        def chrome():
+            yield page
+
+        with mock.patch.object(chrome_engine, "chrome_page", chrome), \
+                mock.patch.object(chrome_engine, "ask", lambda p, text: asked.append((text.split()[0], text.split("(the text ")[1][:10]))):
+            self.assertEqual(chrome_engine.answer(["long", "short"], print)["body"], "done")
+            self.assertEqual([a[0] for a in asked], ["long", "short"])
+            asked.clear()
+            with self.assertRaises(net.NetError):
+                chrome_engine.answer(["never", "never"], print)
+
+    def test_asks_again_when_google_is_silent(self):
+        page, asked, shown = mock.MagicMock(), [], []
+        page.addresses.return_value = []
+        page.text.side_effect = lambda: (
+            '{"id": "%s", "body": "done"}' % asked[1] if len(asked) > 1 else "thinking")
+
+        @contextmanager
+        def chrome():
+            yield page
+
+        with mock.patch.object(chrome_engine, "chrome_page", chrome), mock.patch.object(chrome_engine, "QUIET", -1), \
+                mock.patch.object(chrome_engine, "show_window", shown.append), \
+                mock.patch.object(chrome_engine, "ask", lambda p, text: asked.append(text.split("(the text ")[1][:10])):
+            self.assertEqual(chrome_engine.organize("x", [], print)["body"], "done")
+        self.assertEqual((len(asked), shown), (2, []))
+
+
+class Server(Base):
+    def test_only_the_bar_can_send(self):
+        server = bar_server.make_server(self.app, "secret", port=0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+
+        def post(**headers):
+            request = urllib.request.Request(base + "/api", json.dumps({"text": "hi"}).encode(), headers)
+            try:
+                with urllib.request.urlopen(request) as reply:
+                    return reply.status
+            except urllib.error.HTTPError as error:
+                return error.code
+
+        try:
+            self.assertEqual(post(), 403)
+            self.assertEqual(post(**{"X-Telenote-Token": "wrong"}), 403)
+            self.assertEqual(post(**{"X-Telenote-Token": "secret", "Origin": "http://evil.example"}), 403)
+            self.assertEqual(post(**{"X-Telenote-Token": "secret", "Host": "evil.example"}), 403)
+            self.assertEqual(self.store.read_draft(), "")
+            self.assertEqual(post(**{"X-Telenote-Token": "secret"}), 200)
+            self.assertIn("hi", self.store.read_draft())
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_pdf_shows_the_notes_own_logins(self):
+        topic, name = self.store.new_folder("Work", "Plan")
+        self.store.save_note(topic, name, "Plan <b>", "Summary\nShip it.\n\nFlow\nA -> B -> C")
+        self.store.add_account(topic, name, "Kaggle", "me@x.com\nZebra<991")
+        self.store.add_account(topic, name)
+        self.store.add_account("Work", "Another note", details="Lion55")
+        note = library.load_notes(self.dir.name)[0]
+        logins = self.app.logins(note)
+        self.assertEqual(logins[0], ("Account 1 - Kaggle", "me@x.com\nZebra<991"))
+        shown = pdf.build_html(note, "#000000", logins)
+        self.assertIn("Zebra&lt;991", shown)
+        self.assertIn("Not filled in yet", shown)
+        self.assertNotIn("Lion55", shown)
+        self.assertNotIn("<b>Plan", shown)
+        self.assertIn('class="step"', shown)
+        self.assertNotIn("Zebra", note["body"])  # the note itself stays clean
+
+    def test_pdf_is_private_and_follows_its_logins(self):
+        topic, name = self.store.new_folder("Work", "Plan")
+        path = self.store.save_note(topic, name, "Plan", "Hello")
+        file, _ = self.store.add_account(topic, name, details="Zebra991")
+        action = "pdf:" + self.app.note_key(path.relative_to(self.store.notes).as_posix())
+        names = lambda: sorted(p.name for p in path.parent.glob("*.pdf"))
+        with mock.patch.object(pdf, "make_pdf", return_value=b"%PDF-1.4"):
+            self.app.request({"action": action})
+            first = path.with_name("Plan v1.pdf")
+            self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+            self.app.request({"action": action})
+            self.assertEqual(names(), ["Plan v1.pdf"])
+            os.utime(file, (first.stat().st_mtime + 5,) * 2)  # a login was filled in later
+            self.app.request({"action": action})
+            self.assertEqual(names(), ["Plan v1.pdf", "Plan v2.pdf"])
+            os.utime(file, (1, 1))
+            path.with_name("Plan v2.pdf").write_bytes(b"%PDF-1.4")  # made before PDFs showed logins
+            self.app.request({"action": action})
+            self.assertEqual(len(names()), 3)
+            self.app.request({"settings": {"pdf_logins": False}})
+            for _ in range(2):  # turned off: one new version, without them
+                self.app.request({"action": action})
+            self.assertEqual(len(names()), 4)
+            self.assertEqual(self.app.logins(library.load_notes(self.dir.name)[0]), [])
+
+
+class Moving(Base):
+    def setUp(self):
+        super().setUp()
+        self.other = tempfile.TemporaryDirectory()
+        self.new = Path(self.other.name).resolve()
+        self.old = Path(self.dir.name).resolve()
+        self.app.store = self.store = Store(self.old)
+        topic, name = self.store.new_folder("Work", "Plan (2)")
+        self.file, number = self.store.add_account(topic, name, details="Zebra991")
+        self.note = self.store.save_note(topic, name, "ផែនការ", f"Log in, {self.app.reference(self.file, number)}")
+        os.utime(self.note, (1000, 1000))
+        self.note.with_name("Plan (2) v1.pdf").write_bytes(b"%PDF")
+        self.send("draft line")
+        self.send("/account Kaggle: me Lion55")
+
+    def tearDown(self):
+        self.other.cleanup()
+        super().tearDown()
+
+    def all(self, root):
+        return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+
+    def go(self, chosen, **more):
+        return self.app.request({"folder": str(chosen), "move": True, **more})
+
+    def test_everything_moves(self):
+        before, listed = self.all(self.old), self.app.request({})["notes"]
+        asked = self.app.request({"folder": str(self.new)})
+        self.assertEqual((asked["target"], self.all(self.new)), (str(self.new), []))  # only asked so far
+        result = self.go(self.new)
+        self.assertEqual((result["moved"], result["message"]), (str(self.new), ""))
+        self.assertEqual(self.all(self.new), before)
+        self.assertFalse(self.old.exists())
+        self.assertEqual(result["notes"], listed)  # same notes, same keys
+        moved = self.new / "Notes/Work/Plan (2)/Plan (2).txt"
+        self.assertIn(f"(folder {self.new}/Passnotes/Work/Plan (2))", moved.read_text(encoding="utf-8"))
+        self.assertNotIn(str(self.old), moved.read_text(encoding="utf-8"))
+        self.assertEqual(moved.stat().st_mtime, 1000)
+        self.assertEqual((self.new / "Passnotes/Work/Plan (2)/work_pass.txt").stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.app.settings["folder"], str(self.new))
+        self.send("after moving")
+        self.assertIn("after moving", (self.new / ".draft").read_text(encoding="utf-8"))
+
+    def test_a_folder_reached_through_a_link(self):
+        link = self.new / "link"
+        link.symlink_to(self.old)
+        self.note.write_text(self.note.read_text(encoding="utf-8").replace(str(self.old), str(link)), encoding="utf-8")
+        self.app.store = Store(link)
+        (self.new / "n").mkdir()
+        self.go(self.new / "n")
+        text = (self.new / "n/Notes/Work/Plan (2)/Plan (2).txt").read_text(encoding="utf-8")
+        self.assertIn(f"(folder {self.new}/n/Passnotes/", text)
+
+    def test_a_used_folder_gets_its_own_folder_inside(self):
+        (self.new / "photo.jpg").write_text("mine")
+        self.assertEqual(self.go(self.new)["moved"], str(self.new / "EC Note"))
+        self.assertEqual((self.new / "photo.jpg").read_text(), "mine")
+
+    def test_bad_places_are_refused(self):
+        (self.new / "a").mkdir()
+        (self.new / "a" / "EC Note").mkdir()
+        (self.new / "a" / "EC Note" / "mine.txt").write_text("mine")
+        (self.new / "b (1)").mkdir()
+        before = self.all(self.old)
+        for place in [self.old, self.old / "Notes", self.new / "a", self.new / "b (1)", self.new / "missing", Path(core_folder), "relative"]:
+            result = self.go(place)
+            self.assertNotIn("moved", result, place)
+            self.assertTrue(result["message"], place)
+        self.assertEqual(self.all(self.old), before)
+        self.assertEqual((self.new / "a" / "EC Note" / "mine.txt").read_text(), "mine")
+
+    def test_a_failure_leaves_the_old_folder_complete(self):
+        before = self.all(self.old)
+        for what in ["move._same", "shutil.copy2", "settings.Settings.set"]:
+            change = {"return_value": False} if what == "move._same" else {"side_effect": OSError(28, "No space left")}
+            with mock.patch(what, **change):
+                result = self.go(self.new)
+            self.assertNotIn("moved", result, what)
+            self.assertIn("nothing was moved", result["message"], what)
+            self.assertEqual((self.all(self.old), self.all(self.new)), (before, []), what)
+        self.assertEqual(self.app.store.root, self.old)
+
+    def test_other_files_in_the_old_folder_stay(self):
+        (self.old / "my own.txt").write_text("mine")
+        self.go(self.new)
+        self.assertEqual(self.all(self.old), ["my own.txt"])
+
+    def test_settings_are_remembered(self):
+        file = self.new / "sub" / "settings.json"
+        Settings(file).set("folder", "/somewhere")
+        self.assertEqual(Settings(file)["folder"], "/somewhere")
+        self.assertTrue(Settings(file)["pdf_logins"])
+        file.write_text('{"folder": 5, "pdf_logins": "x"')
+        self.assertTrue(Settings(file)["folder"].endswith(("telenotepersonal_bot", "EC Note")))
+
+
+if __name__ == "__main__":
+    unittest.main()

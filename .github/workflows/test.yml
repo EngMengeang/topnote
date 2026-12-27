@@ -1,0 +1,38 @@
+name: Tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The program
+        run: python -m unittest discover -s tests
+      - name: The window
+        if: always()
+        run: python tests/web_check.py pictures
+      - name: The Mac bar builds
+        if: always() && runner.os == 'macOS'
+        run: swiftc -O bar/*.swift -o bar/telenote-bar
+      - name: Start the real app
+        if: always() && runner.os != 'Linux'
+        run: python tests/start_check.py
+      - name: Start the real app (Linux)
+        if: always() && runner.os == 'Linux'
+        run: xvfb-run -a python tests/start_check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: pictures

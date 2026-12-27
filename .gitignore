@@ -1,0 +1,13 @@
+.env
+.venv/
+chrome-profile/
+__pycache__/
+bar/telenote-bar
+window-profile/
+*.zip
+.DS_Store
+old-ui/
+brand/ideas/
+brand/old-telenote/
+*.saving
+bar/.new
