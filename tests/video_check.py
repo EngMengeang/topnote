@@ -1,4 +1,6 @@
 """Do real YouTube videos play in the window? Muted, in a hidden browser, without any login. Needs the internet. Run: python tests/video_check.py"""
+import base64
+import os
 import sys
 import tempfile
 import threading
@@ -30,6 +32,13 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
             said = page.evaluate(f"() => Object.keys(window.said || {{}}).find(k => k === '{video}state1' || k.startsWith('{video}error')) || ''")
         played += said.endswith("state1")
         print(video, "plays" if said.endswith("state1") else said or "no answer: " + str(page.evaluate("() => Object.keys(window.said || {})")))
+    if os.environ.get("CI"):
+        folder = Path(__file__).resolve().parents[1] / "pictures"
+        folder.mkdir(exist_ok=True)
+        (folder / "real-video.png").write_bytes(base64.b64decode(page.call("Page.captureScreenshot")["data"]))
+        page.goto(f"http://127.0.0.1:{web.server_port}/player#{VIDEOS[0]}")  # and from the address that was refused
+        time.sleep(5)
+        (folder / "real-video-old-address.png").write_bytes(base64.b64decode(page.call("Page.captureScreenshot")["data"]))
     web.shutdown()
 print(f"{played} of {len(VIDEOS)} play")
 sys.exit(played < len(VIDEOS))
