@@ -12,6 +12,7 @@ import chat
 import chrome_engine
 import youtube
 import gemini
+import login
 import move
 import net
 import ontop
@@ -69,6 +70,8 @@ class App:
         """One request from the bar: {"text": ...}, {"action": ...} or {"poll": true}."""
         if data.get("poll"):
             return {"notice": self.notice or self.chat_notice}
+        if "login" in data:
+            return login.request(data["login"])
         if "youtube" in data:
             if data["youtube"].get("do") == "note":
                 return self.suggest(str(data["youtube"].get("note", "")))
@@ -646,6 +649,9 @@ class App:
             else:
                 note = chrome_engine.organize(draft, self.store.topics(),
                                               lambda text: setattr(self, "notice", text))
+        except chrome_engine.SignIn as e:
+            reply.say(f"{e}. Your draft is kept.")
+            return
         except net.NetError as e:
             reply.say(f"The AI did not work, so I kept your draft. Type /end to try again.\n\n{e}")
             return

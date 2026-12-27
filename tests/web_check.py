@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cdp
 import chat
 import chrome_engine
+import login
 import picker
 import pretend
 import server
@@ -42,6 +43,7 @@ def answer(prompts, notify=None, limit=0):
 opened, video = [], {"id": "aaaaaaaaaaa", "title": "A song", "by": "Band", "length": "3:20", "list": False}
 with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as other, cdp.hidden(cdp.find_browser()) as browser, \
         mock.patch.object(chrome_engine, "organize", organize), mock.patch.object(chrome_engine, "answer", answer), \
+        mock.patch.object(chrome_engine, "has_key", True), \
         mock.patch.object(youtube, "request", lambda wanted: {"account": False, "items": [video]}), \
         mock.patch.object(trash, "put", lambda paths: pretend.trash(app.store.root)(paths)), \
         mock.patch.object(youtube, "for_words", lambda words: [video]), \
@@ -319,6 +321,29 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
         js("$('move').click()")
         time.sleep(.3)
         check("Cancel changes nothing", js("return !$('prefs').hidden && !$('move').disabled") and app.store.root.samefile(new))
+    at = {"login": "out", "said": ""}
+
+    def pretend_login(wanted):
+        at["login"] = {"start": "open", "done": "in", "cancel": "out"}.get(wanted, at["login"])
+        return dict(at)
+    with mock.patch.object(login, "request", pretend_login):
+        js("$('box').hidden = true; leave(); signIn()")
+        check("asks to sign in", until("helloOpen() && $('hello').textContent.includes('Sign in with Google')"))
+        shoot("web-sign-in")
+        js("$('hello').querySelectorAll('button')[1].click()")
+        check("Later lets you write", js("return !helloOpen()"))
+        js("needs('Sign in to Google first. Your draft is kept.')")
+        until("helloOpen()")
+        js("$('hello').querySelector('.main').click()")
+        check("says that the browser is open", until("$('hello').textContent.includes('come back')"))
+        shoot("web-sign-in-open")
+        at["login"] = "in"
+        check("sees by itself that you are in", until("$('hello').textContent.includes('You are signed in')"))
+        js("$('hello').querySelector('.main').click()")
+        check("and lets you write", js("return !helloOpen() && !S.signing"))
+        js("settings()")
+        until("inPrefs()")
+        check("Settings has the account", js("return $('prefs').textContent.includes('Use another account')"))
     js("[...$('prefs').querySelectorAll('.pair button')].find(b => b.textContent === 'Dark').click()")
     js("$('box').hidden = true")
     shoot("web-settings")

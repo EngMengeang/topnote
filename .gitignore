@@ -11,3 +11,4 @@ brand/ideas/
 brand/old-*/
 *.saving
 bar/.new
+build/

@@ -1,0 +1,55 @@
+name: Windows app
+on:
+  push:
+    branches: [windows-app]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 771e5351fc7603949d7644f03ecf45821187f13b
+          path: before
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: powershell -ExecutionPolicy Bypass -File windows\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TopNote-Setup
+          path: build/TopNote-Setup.exe
+      - name: Install it and use it
+        run: python tests/app_check.py before
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-app
+          path: pictures
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests
+      - if: always()
+        run: python tests/web_check.py pictures
+      - if: always()
+        run: python tests/start_check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-tests
+          path: pictures

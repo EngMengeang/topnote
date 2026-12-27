@@ -118,6 +118,8 @@ def request(wanted):
             items = [x for x in fetch("/feed/playlists", own=True) if x["list"]]
         elif do == "list":
             items = [x for x in fetch("/playlist?list=" + re.sub(r"[^\w-]", "", str(wanted.get("id", ""))), own=account()) if not x["list"]]
+    except chrome_engine.SignIn as e:
+        return {"account": False, "items": [], "problem": f"{e}.", "login": True}
     except Exception as e:
         print(f"YouTube: {type(e).__name__}")
         return {"account": account(), "items": [], "problem": "YouTube did not answer. Try again."}

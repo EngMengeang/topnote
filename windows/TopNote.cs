@@ -1,0 +1,313 @@
+// The Windows app: one window, open at once, with the notes inside. The program behind it is the same Python as everywhere.
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+[assembly: System.Reflection.AssemblyTitle("TopNote")]
+[assembly: System.Reflection.AssemblyProduct("TopNote")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+
+static class Program
+{
+    public static readonly string Here = AppDomain.CurrentDomain.BaseDirectory;
+    public static readonly string Data = Environment.GetEnvironmentVariable("TOPNOTE_DATA")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TopNote", "Data");
+
+    [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Length == 3 && args[0] == "--pick-folder") return PickFolder(args[1], args[2]);
+        bool first;
+        using (var one = new Mutex(true, "TopNote.app.one", out first))
+        using (var call = new EventWaitHandle(false, EventResetMode.AutoReset, "TopNote.app.show"))
+        using (var here = new EventWaitHandle(false, EventResetMode.AutoReset, "TopNote.app.here"))
+        {
+            if (!first)  // it is open already: bring that window up
+            {
+                AllowSetForegroundWindow(-1);
+                call.Set();
+                if (here.WaitOne(2500)) return 0;
+                try { if (!one.WaitOne(30000)) return 1; }  // it is just closing: wait for it, then start
+                catch (AbandonedMutexException) { }
+                call.Reset();
+            }
+            Directory.CreateDirectory(Data);
+            Application.Run(new Window(call, here));
+            one.ReleaseMutex();
+        }
+        return 0;
+    }
+
+    static int PickFolder(string start, string title)
+    {
+        using (var top = new Form { TopMost = true, ShowInTaskbar = false, Opacity = 0, StartPosition = FormStartPosition.CenterScreen, Size = new Size(1, 1) })
+        {
+            top.Show();
+            top.Activate();
+            byte[] said = new UTF8Encoding(false).GetBytes(Folders.Ask(top.Handle, start, title));
+            using (var o = Console.OpenStandardOutput()) o.Write(said, 0, said.Length);
+        }
+        return 0;
+    }
+}
+
+// Windows' own window for choosing a folder.
+static class Folders
+{
+    [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class Dialog { }
+    [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDialog
+    {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint n, IntPtr types); void SetFileTypeIndex(uint i); void GetFileTypeIndex(out uint i);
+        void Advise(IntPtr events, out uint cookie); void Unadvise(uint cookie);
+        void SetOptions(uint options); void GetOptions(out uint options);
+        void SetDefaultFolder(IItem folder); void SetFolder(IItem folder); void GetFolder(out IItem folder); void GetCurrentSelection(out IItem item);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name); void GetFileName(out IntPtr name);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title); void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+        void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string label); void GetResult(out IItem item);
+    }
+    [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IItem
+    {
+        void BindToHandler(IntPtr a, ref Guid b, ref Guid c, out IntPtr d); void GetParent(out IItem parent);
+        void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid id, out IItem item);
+
+    public static string Ask(IntPtr owner, string start, string title)
+    {
+        var ask = (IDialog)new Dialog();
+        uint options;
+        ask.GetOptions(out options);
+        ask.SetOptions(options | 0x20 | 0x40);  // folders, and only real ones
+        ask.SetTitle(title);
+        try
+        {
+            Guid id = typeof(IItem).GUID;
+            IItem from;
+            SHCreateItemFromParsingName(start, IntPtr.Zero, ref id, out from);
+            ask.SetFolder(from);
+        }
+        catch (Exception) { }
+        if (ask.Show(owner) != 0) return "";
+        IItem item;
+        string path;
+        ask.GetResult(out item);
+        item.GetDisplayName(0x80058000, out path);
+        return path;
+    }
+}
+
+class Window : Form
+{
+    readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, Visible = false };
+    readonly string token = NewToken(), looks = Path.Combine(Program.Data, "window.txt");
+    readonly EventWaitHandle here;
+    readonly TaskCompletionSource<bool> saved = new TaskCompletionSource<bool>();
+    Process engine;
+    bool closing, shown;
+    string trouble;
+    FormWindowState before;
+
+    public Window(EventWaitHandle call, EventWaitHandle here)
+    {
+        this.here = here;
+        Text = "TopNote";
+        Icon = new Icon(typeof(Window).Assembly.GetManifestResourceStream("icon.ico"), SystemInformation.IconSize);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        BackColor = Color.FromArgb(0xf6, 0xef, 0xdf);
+        MinimumSize = new Size(520, 400);
+        BackgroundImage = Image.FromStream(typeof(Window).Assembly.GetManifestResourceStream("logo.png"));
+        BackgroundImageLayout = ImageLayout.Center;
+        Place();
+        Controls.Add(view);
+        ThreadPool.RegisterWaitForSingleObject(call, (a, b) => { try { BeginInvoke((Action)ComeUp); } catch (InvalidOperationException) { } }, null, -1, false);
+        Load += (a, b) => Start();
+    }
+
+    static string NewToken()
+    {
+        var bytes = new byte[32];
+        using (var r = RandomNumberGenerator.Create()) r.GetBytes(bytes);
+        return Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+    }
+
+    void Place()  // where it was last time, if that is still on a screen
+    {
+        Rectangle room = Screen.PrimaryScreen.WorkingArea, spot = Rectangle.Empty;
+        bool big = false;
+        try
+        {
+            string[] n = File.ReadAllText(looks).Split(' ');
+            spot = new Rectangle(int.Parse(n[0]), int.Parse(n[1]), int.Parse(n[2]), int.Parse(n[3]));
+            big = n[4] == "1";
+        }
+        catch (Exception) { }
+        StartPosition = FormStartPosition.Manual;
+        Rectangle on = Screen.FromRectangle(spot).WorkingArea;
+        on.Intersect(spot);
+        if (on.Width < 200 || on.Height < 150)
+        {
+            float scale = DeviceDpi / 96f;
+            int w = Math.Min((int)(1120 * scale), room.Width - 40), h = Math.Min((int)(740 * scale), room.Height - 40);
+            spot = new Rectangle(room.X + (room.Width - w) / 2, room.Y + (room.Height - h) / 2, w, h);
+        }
+        Bounds = spot;
+        if (big) WindowState = FormWindowState.Maximized;
+    }
+
+    void ComeUp()
+    {
+        if (closing) return;
+        here.Set();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    async void Start()
+    {
+        try
+        {
+            IntPtr me = Handle;
+            var ready = Task.Run(() => Engine(me));  // both at the same time
+            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "window"));
+            await view.EnsureCoreWebView2Async(env);
+            var web = view.CoreWebView2;
+            web.Settings.IsStatusBarEnabled = false;
+            web.Settings.AreDefaultContextMenusEnabled = true;
+            web.Settings.IsPasswordAutosaveEnabled = false;
+            web.Settings.IsGeneralAutofillEnabled = false;
+            web.WebMessageReceived += (a, e) => { if (e.Source.StartsWith("http://127.0.0.1:") && e.TryGetWebMessageAsString() == "saved") saved.TrySetResult(true); };
+            web.ContainsFullScreenElementChanged += (a, e) => FullScreen(web.ContainsFullScreenElement);
+            web.ProcessFailed += (a, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) web.Reload(); };
+            web.NavigationStarting += (a, e) =>  // this window shows TopNote only
+            {
+                if (!e.Uri.StartsWith("http://127.0.0.1:") && e.Uri != "about:blank") { e.Cancel = true; }
+            };
+            string address = await ready;
+            if (closing) return;
+            if (address == null) { Trouble(trouble ?? "TopNote did not start. Restart the computer, then try again."); return; }
+            web.DOMContentLoaded += (a, e) => { if (!shown) { shown = true; view.Visible = true; view.Focus(); BackgroundImage = null; } };
+            web.Navigate(address + "#" + token);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Trouble("TopNote needs Microsoft Edge WebView2. Get it free from Microsoft:\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703\n\nThen open TopNote again.");
+        }
+        catch (Exception e)
+        {
+            if (!closing) Trouble("TopNote did not start.\n\n" + e.Message);
+        }
+    }
+
+    void Trouble(string words)
+    {
+        closing = true;
+        MessageBox.Show(this, words, "TopNote", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        Close();
+    }
+
+    string Engine(IntPtr window)
+    {
+        var how = new ProcessStartInfo(Path.Combine(Program.Here, "python", "python.exe"), "-u \"" + Path.Combine(Program.Here, "app", "telenote.py") + "\" --engine")
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Program.Data, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        how.EnvironmentVariables["PYTHONUTF8"] = "1";
+        how.EnvironmentVariables["TOPNOTE_DATA"] = Program.Data;
+        how.EnvironmentVariables["TOPNOTE_APP"] = Application.ExecutablePath;
+        how.EnvironmentVariables["TOPNOTE_WINDOW"] = window.ToInt64().ToString();
+        how.EnvironmentVariables["TELENOTE_TOKEN"] = token;
+        var first = new TaskCompletionSource<string>();
+        var p = new Process { StartInfo = how, EnableRaisingEvents = true };
+        string log = Path.Combine(Program.Data, "problems.txt");
+        try { File.Delete(log); } catch (IOException) { }
+        p.OutputDataReceived += (a, e) =>
+        {
+            if (e.Data == null) { first.TrySetResult(null); return; }
+            if (e.Data.StartsWith("ready ")) first.TrySetResult(e.Data.Substring(6));
+            else if (e.Data.StartsWith("problem ")) { trouble = e.Data.Substring(8).Replace("\\n", "\n"); first.TrySetResult(null); }
+        };
+        p.ErrorDataReceived += (a, e) => { if (e.Data != null) try { File.AppendAllText(log, e.Data + "\r\n"); } catch (IOException) { } };
+        p.Start();
+        engine = p;
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
+        return first.Task.Wait(60000) ? first.Task.Result : null;
+    }
+
+    void FullScreen(bool on)
+    {
+        if (on)
+        {
+            before = WindowState;
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = before;
+        }
+    }
+
+    protected override async void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (closing || !shown) { closing = true; Finish(); return; }
+        const string last = "try{S.pop&&S.pop.close()}catch(e){};save(true).finally(()=>chrome.webview.postMessage('saved'))";  // your last words first
+        if (e.CloseReason == CloseReason.WindowsShutDown)  // the computer does not wait for us
+        {
+            closing = true;
+            var asked = view.CoreWebView2.ExecuteScriptAsync(last);
+            for (var time = Stopwatch.StartNew(); !saved.Task.IsCompleted && time.ElapsedMilliseconds < 3000; Thread.Sleep(10)) Application.DoEvents();
+            Finish();
+            return;
+        }
+        e.Cancel = true;
+        try
+        {
+            if (await view.CoreWebView2.ExecuteScriptAsync("!!S.busy") == "true" &&
+                MessageBox.Show(this, "TopNote is still working on your note. Close it anyway?", "TopNote", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (closing) return;
+            closing = true;
+            Rectangle spot = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            if (FormBorderStyle == FormBorderStyle.Sizable)
+                File.WriteAllText(looks, spot.X + " " + spot.Y + " " + spot.Width + " " + spot.Height + " " + (WindowState == FormWindowState.Maximized ? 1 : 0));
+            await view.CoreWebView2.ExecuteScriptAsync(last);
+            await Task.WhenAny(saved.Task, Task.Delay(4000));
+        }
+        catch (Exception) { closing = true; }
+        Close();
+    }
+
+    void Finish()
+    {
+        Hide();
+        var p = engine;
+        if (p == null) return;
+        try
+        {
+            p.StandardInput.Close();  // it finishes saving, closes its browser and stops
+            if (!p.WaitForExit(20000)) p.Kill();
+        }
+        catch (Exception) { }
+    }
+}

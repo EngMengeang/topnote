@@ -3,17 +3,19 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import cdp
 import chrome_engine
+import login
 import server
 from core import App
-from settings import FILE, Settings
+from settings import DATA, FILE, Settings
 from storage import Store
 
 HERE = Path(__file__).resolve().parent
-ENV = HERE / ".env"
+ENV = DATA / ".env"
 BAR = HERE / "bar" / "telenote-bar"
 
 
@@ -38,45 +40,68 @@ def tell(text):
 
 def window(address, token):
     """TopNote in a window of the browser this computer has, without tabs or an address line."""
-    profile = HERE / "window-profile"
+    profile = DATA / "window-profile"
     subprocess.run([cdp.find_browser(), f"--app={address}#{token}", f"--user-data-dir={profile}", "--window-size=1140,740", "--no-first-run",
                     "--no-default-browser-check", "--disable-extensions", "--disable-component-update", "--disable-background-networking",
                     "--disable-sync", "--disk-cache-size=20000000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
+def problem(text, app):
+    """Why TopNote can't start. The Windows app shows it itself."""
+    if app:
+        print("problem " + text.replace("\n", "\\n"), flush=True)
+        sys.exit(1)
+    tell(text)
+    sys.exit(text)
+
+
+def closing(app):
+    login.stop()
+    with app.lock:  # your last words are saved first
+        pass
+    chrome_engine.close_leftover()  # if you quit while a note was being organized
 
 
 def main():
     for out in (sys.stdout, sys.stderr):  # a Windows terminal may not know Khmer letters
         if out:
             out.reconfigure(errors="replace")
-    bar = sys.platform == "darwin" and BAR.exists() and "--window" not in sys.argv
+    inside = "--engine" in sys.argv  # started by the Windows app, which has the window
+    bar = not inside and sys.platform == "darwin" and BAR.exists() and "--window" not in sys.argv
     env = load_env()
-    chrome_engine.close_leftover()
+    chrome_engine.has_key = bool(env.get("GEMINI_API_KEY"))
     if not cdp.find_browser():
-        tell("TopNote needs Google Chrome. Install it from google.com/chrome, then start TopNote again.")
-        sys.exit("Install Google Chrome first, then start TopNote again.")
-    if not env.get("GEMINI_API_KEY"):
-        chrome_engine.sign_in()
+        problem("TopNote needs Google Chrome. Install it from google.com/chrome, then start TopNote again.", inside)
+    if bar:
+        chrome_engine.close_leftover()
+        if not chrome_engine.has_key:
+            chrome_engine.sign_in()
+    else:  # the window asks for the sign-in itself, and does not wait for old things to close
+        threading.Thread(target=chrome_engine.tidy, daemon=True).start()
     settings = Settings(FILE)
     folder = Path(settings["folder"])
     if FILE.exists() and not folder.is_dir():  # e.g. on a drive that is not connected: never start an empty copy
-        text = f"TopNote can't find your notes folder:\n{folder}\n\nIf it is on another drive, connect it and start TopNote again."
-        tell(text)
-        sys.exit(text)
+        problem(f"TopNote can't find your notes folder:\n{folder}\n\nIf it is on another drive, connect it and start TopNote again.", inside)
     app = App(Store(folder), env, settings)
-    token = secrets.token_urlsafe(32)  # only the bar gets this
+    token = os.environ.pop("TELENOTE_TOKEN", "") if inside else ""  # the Windows app chose it
+    token = token or secrets.token_urlsafe(32)  # only the bar gets this
     address = server.start_in_background(app, token)
+    if inside:
+        if not address:
+            problem("TopNote is already open. Close the other TopNote window first, then start again.", True)
+        print("ready " + address, flush=True)
+        sys.stdin.read()  # ends when the window closes
+        return closing(app)
     if not address:
         sys.exit("Close the other TopNote window first, then start again.")
     print("TopNote is running. " + ("Click the pill at the top of your screen, or press Option+Space." if bar else "Close its window to stop.")
           + f"\nNotes are in {folder}\nKeep this window open.")
     if not bar:
         window(address, token)
-        with app.lock:  # your last words are saved first
-            pass
-        return chrome_engine.close_leftover()
+        return closing(app)
     icon = str(HERE / "brand" / "icon.icns")
     subprocess.run([str(BAR)], env={**os.environ, "TELENOTE_URL": address, "TELENOTE_TOKEN": token, "TELENOTE_ICON": icon}, check=False)
-    chrome_engine.close_leftover()  # if you quit while a note was being organized
+    closing(app)
 
 
 if __name__ == "__main__":

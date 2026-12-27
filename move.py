@@ -4,6 +4,8 @@ import os
 import shutil
 from pathlib import Path
 
+from settings import DATA
+
 ITEMS = ("Notes", "Passnotes", "Deleted", ".draft", ".pending_accounts", ".drawings", ".removed_drawing")  # anything else in the folder is not ours
 CODE = Path(__file__).resolve().parent
 
@@ -37,7 +39,7 @@ def plan(old, chosen):
             raise MoveError("Your notes are already in that folder.")
         if target.is_relative_to(old):
             raise MoveError("That folder is inside the one you use now. Choose one outside it.")
-        if target.is_relative_to(CODE):
+        if target.is_relative_to(CODE) or target.is_relative_to(DATA):
             raise MoveError("That is where the TopNote program lives. Choose another folder, "
                             "so your notes are never shared with the program.")
         if "(" in str(target) or ")" in str(target):

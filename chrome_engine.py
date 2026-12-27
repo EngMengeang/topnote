@@ -14,15 +14,29 @@ from pathlib import Path
 import cdp
 import gemini
 import net
+from settings import DATA
 
-HERE = Path(__file__).resolve().parent
-PROFILE = HERE / "chrome-profile"
+PROFILE = DATA / "chrome-profile"
 
 
 CHROME = cdp.find_browser()
 HOME = "https://www.google.com/search?udm=50&hl=en"
 BOX = "textarea"
 SIGNED_IN = PROFILE / "signed-in"
+has_key = False  # with a key of your own, no sign-in is needed
+signing = False  # the sign-in window is open and has the profile for itself
+
+
+class SignIn(net.NetError):
+    """Google does not know you yet."""
+
+
+def ready():
+    return has_key or SIGNED_IN.exists()
+
+
+def busy():
+    return bool(_users)
 
 
 def close_leftover():
@@ -32,8 +46,11 @@ def close_leftover():
             left = cdp.Browser(PROFILE)
             left.call("Browser.close", timeout=5)
             left.close()
-        except (OSError, ValueError, cdp.CDPError):
+        except cdp.CDPError:
+            return
+        except (OSError, ValueError):
             pass
+        (PROFILE / "DevToolsActivePort").unlink(missing_ok=True)  # Windows needs seconds to find out that nobody answers there: ask once
         return
     try:
         pid = int(os.readlink(PROFILE / "SingletonLock").rsplit("-", 1)[1])
@@ -46,6 +63,13 @@ def close_leftover():
             time.sleep(0.1)
     except (OSError, ValueError, IndexError):
         pass
+
+
+def tidy():
+    """The same at the start, without making you wait for it."""
+    with _door:
+        if _proc is None:
+            close_leftover()
 
 
 def show_window(page):
@@ -85,9 +109,18 @@ def _start():
     return proc
 
 
-@contextmanager
 def chrome_page():
-    """A page in TopNote's own Chrome. The AI and YouTube share it. It closes when nobody needs it for a while."""
+    """A page in TopNote's own Chrome. The AI and YouTube share it."""
+    if signing:
+        raise SignIn("Finish signing in to Google first")
+    if not ready():
+        raise SignIn("Sign in to Google first")
+    return _page()
+
+
+@contextmanager
+def _page():
+    """It closes when nobody needs it for a while."""
     global _users, _proc, _rest
     with _door:
         if _proc is None or _proc.poll() is not None:
@@ -131,14 +164,14 @@ def close_if_idle():
 
 
 def has_google_session():
-    with chrome_page() as page:
+    with _page() as page:
         found = any(c["name"] in ("SID", "__Secure-1PSID") for c in page.cookies("https://www.google.com"))
     close_if_idle()  # the login window needs this profile for itself
     return found
 
 
 def sign_in():
-    """Ask once for a Google sign-in, typed by the user into ordinary Chrome."""
+    """Ask once for a Google sign-in, typed by the user into ordinary Chrome. For the Mac bar; the window has login.py."""
     if SIGNED_IN.exists():
         return
     PROFILE.mkdir(exist_ok=True)

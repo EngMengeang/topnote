@@ -11,6 +11,7 @@ elif os.name == "nt":
     PLACE = Path(os.environ.get("APPDATA") or Path.home())
 else:
     PLACE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+DATA = Path(os.environ.get("TOPNOTE_DATA") or Path(__file__).resolve().parent)  # the login and the .env file; the Windows app keeps them apart from the program
 FILE = PLACE / "telenote" / "settings.json"
 DOCUMENTS = Path.home() / "Documents"
 OLD = [DOCUMENTS / "telenotepersonal_bot", DOCUMENTS / "EC Note"]  # from before the app was called TopNote

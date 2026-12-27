@@ -46,7 +46,8 @@ def _ways(start):
     if sys.platform == "darwin":
         return [(["osascript", *(x for line in MAC for x in ("-e", line)), start, TITLE], (1,))]
     if os.name == "nt":
-        return [tk, (["powershell", "-NoProfile", "-STA", "-Command", POWERSHELL], ())]
+        app = os.environ.get("TOPNOTE_APP")  # the Windows app has the window built in
+        return [([app, "--pick-folder", start, TITLE], ())] if app else [tk, (["powershell", "-NoProfile", "-STA", "-Command", POWERSHELL], ())]
     return [(["zenity", "--file-selection", "--directory", f"--title={TITLE}", f"--filename={start}/"], (1,)),
             (["kdialog", "--getexistingdirectory", start, "--title", TITLE], (1,)), tk]
 
