@@ -18,6 +18,7 @@ import move
 import net
 import notes as library
 import pdf
+import picker
 import secrets_guard
 import server as bar_server
 from core import App
@@ -701,6 +702,37 @@ class Delete(Base):
         (self.store.notes / "Mine" / "b.txt").write_text("two")
         self.app.request({"delete": self.app.note_key("Mine/a.txt")})
         self.assertEqual(self.files(), ["Deleted/Notes/Mine/a.txt", "Notes/Mine/b.txt"])
+
+
+class ChooseFolder(Base):
+    def ways(self, *scripts):
+        """Pretend windows: small programs that say or fail what a real one would."""
+        return mock.patch.object(picker, "_ways", lambda start: [([sys.executable, "-c", code, start], stop) for code, stop in scripts])
+
+    def test_choosing(self):
+        with self.ways(("import sys; sys.stdout.buffer.write('/x/ខ្មែរ\\n'.encode('utf-8'))", ())):
+            self.assertEqual(self.app.request({"choose": "folder"}), {"chosen": "/x/ខ្មែរ"})
+        with self.ways(("import sys; print('/x'); sys.exit(1)", (1,))):
+            self.assertEqual(self.app.request({"choose": "folder"}), {"chosen": ""})
+
+    def test_the_next_way_when_one_is_missing(self):
+        with self.ways(("import nothing_like_this", ()), ("import sys; print(sys.argv[1])", ())):
+            self.assertEqual(self.app.request({"choose": "folder"}), {"chosen": str(self.store.root)})
+        with self.ways(("import nothing_like_this", ())):
+            self.assertIn("problem", self.app.request({"choose": "folder"}))
+
+    def test_you_can_write_while_it_is_open_and_it_closes_with_topnote(self):
+        with self.ways(("import time; time.sleep(30)", ())):
+            thread = threading.Thread(target=lambda: self.app.request({"choose": "folder"}))
+            thread.start()
+            while not picker._running:
+                pass
+            self.app.request({"page": "still writing"})
+            self.assertIn("still writing", self.store.read_draft())
+            self.assertIn("open already", self.app.request({"choose": "folder"})["message"])
+            picker.stop()
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
 
 
 class ChromeMode(unittest.TestCase):

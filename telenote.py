@@ -39,7 +39,7 @@ def tell(text):
 def window(address, token):
     """TopNote in a window of the browser this computer has, without tabs or an address line."""
     profile = HERE / "window-profile"
-    subprocess.run([cdp.find_browser(), f"--app={address}#{token}", f"--user-data-dir={profile}", "--window-size=1060,700", "--no-first-run",
+    subprocess.run([cdp.find_browser(), f"--app={address}#{token}", f"--user-data-dir={profile}", "--window-size=1140,740", "--no-first-run",
                     "--no-default-browser-check", "--disable-extensions", "--disable-component-update", "--disable-background-networking",
                     "--disable-sync", "--disk-cache-size=20000000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 

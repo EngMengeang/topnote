@@ -24,6 +24,41 @@ def windows():
     return [int(x) for x in found.split()]
 
 
+def picture(name):
+    (HERE / "pictures").mkdir(exist_ok=True)
+    shot = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; "
+            f"[Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save('{HERE / 'pictures' / name}')")
+    subprocess.run(["powershell", "-NoProfile", "-Command", shot], check=False)
+
+
+def folder_window():
+    """The real Windows window for choosing a folder: is it there, on top, and does it give the folder back?"""
+    import ctypes
+    import threading
+    sys.path.insert(0, str(HERE))
+    import picker
+    user, home, said = ctypes.windll.user32, Path.home() / "Documents" / "Khmer ខ្មែរ", {}
+    home.mkdir(parents=True, exist_ok=True)
+    picture("real-window.png")
+    for button, wanted in ((1, home), (2, None)):  # 1 is Select Folder, 2 is Cancel
+        thread = threading.Thread(target=lambda: said.update(picker.choose(home)))
+        thread.start()
+        for _ in range(60):
+            found = user.FindWindowW("#32770", picker.TITLE)
+            if found and user.IsWindowVisible(found):
+                break
+            time.sleep(0.5)
+        assert found, "the folder window did not open"
+        time.sleep(3)
+        assert user.GetWindowLongW(user.GetWindow(found, 4), -20) & 8 or user.GetWindowLongW(found, -20) & 8, "the folder window can be behind TopNote"
+        picture(f"real-folder-{button}.png")
+        user.PostMessageW(found, 0x111, button, 0)
+        thread.join(30)
+        assert not thread.is_alive() and "problem" not in said, said
+        assert (Path(said["chosen"]).samefile(wanted) if wanted else said["chosen"] == ""), said
+    print("the folder window opens on top, and Select and Cancel work")
+
+
 app = subprocess.Popen(start, cwd=HERE, stdin=subprocess.DEVNULL)
 page = ""
 for _ in range(60):
@@ -41,6 +76,8 @@ for _ in range(40):
 time.sleep(3)
 assert windows() and app.poll() is None, "its window did not stay open"
 print("its window is open")
+if os.name == "nt":
+    folder_window()
 second = subprocess.run([sys.executable, "telenote.py", "--window"], cwd=HERE, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=40)
 assert second.returncode == 1 and "Close the other" in second.stderr, f"a second copy started: {second}"
 print("a second copy does not start")

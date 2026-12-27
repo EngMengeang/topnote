@@ -16,6 +16,7 @@ import move
 import net
 import notes as library
 import pdf
+import picker
 import pipeline
 import rename
 import secrets_guard
@@ -73,6 +74,8 @@ class App:
             return youtube.request(data["youtube"])
         if "parts" in data:  # the window asks what is text and what is a drawing
             return {"parts": pipeline.parts(str(data["parts"])[:400_000], {} if data.get("neat") else self.store.read_drawings(), str(data.get("open") or ""))}
+        if data.get("choose") == "folder":  # not under the lock: it waits for you
+            return picker.choose(self.store.root)
         if "file" in data:
             return {"opened": self.open_file(str(data["file"]))}
         if "ask" in data:  # not under the lock: you can keep writing and saving while it thinks

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cdp
 import chat
 import chrome_engine
+import picker
 import server
 import youtube
 from core import App
@@ -37,7 +38,7 @@ def answer(prompts, notify=None, limit=0):
 
 
 opened, video = [], {"id": "aaaaaaaaaaa", "title": "A song", "by": "Band", "length": "3:20", "list": False}
-with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as browser, \
+with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as other, cdp.hidden(cdp.find_browser()) as browser, \
         mock.patch.object(chrome_engine, "organize", organize), mock.patch.object(chrome_engine, "answer", answer), \
         mock.patch.object(youtube, "request", lambda wanted: {"account": False, "items": [video]}), \
         mock.patch.object(App, "open_file", lambda self, path: opened.append(path) or True):
@@ -47,6 +48,7 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     page = browser.new_page()
     page.call("Emulation.setDeviceMetricsOverride", {"width": 1060, "height": 700, "deviceScaleFactor": 1, "mobile": False})
     page.call("Runtime.enable")
+    page.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": "light"}]})
     page.goto(f"http://127.0.0.1:{web.server_port}/#secret")
 
     js = lambda code: page.evaluate(f"() => {{ {code} }}")
@@ -134,6 +136,11 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     js("undo(S.open)")
     settle()
     check("undo brings it back", js("return S.open.d.links.length") == links)
+    js("redo(S.open)")
+    settle()
+    check("redo deletes it again", js("return S.open.d.links.length") == links - 1)
+    js("undo(S.open)")
+    settle()
     js("close(); const a = S.parts[2].area; a.focus(); a.selectionStart = a.selectionEnd = 0")
     for _ in range(4):
         key("Backspace", 8, commands=["deleteBackward"])
@@ -149,6 +156,8 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     settle()
     check("with its drawing, where you put it", js("return S.parts.filter(p => p.d).length") == 1 and not draft() and
           abs(js("return S.parts[1].d.spots")[0][1] - js("return S.parts[1].d.spots")[1][1]) > 20)
+    check("headings have the colour of the folder", js("return [...document.querySelectorAll('.ink b')].map(b => b.textContent).join().startsWith('Summary')"))
+    check("the coloured words lie exactly on the typed ones", js("return S.parts.filter(p => p.area).every(p => p.area.ink.textContent === p.area.value && p.area.ink.scrollHeight <= p.area.offsetHeight + 1 && p.area.ink.clientWidth === p.area.clientWidth)"))
     shoot("web-note")
     js("const a = S.parts[0].area; a.focus(); a.selectionStart = a.value.length")
     typed("\nbring the report")
@@ -172,6 +181,10 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     js("$('box').hidden = true; $('new').click()")
     check("a new note is empty", until("!S.cur && !text()"))
     js("[...document.querySelectorAll('.list h4 button')][0].click()")
+    check("the folder of a rough note can be chosen", js("$('where').click(); const m = [...document.querySelectorAll('#menu button')]; const names = m.map(b => b.textContent).join(); m[0].click(); return names === 'Choose for me,Work' && $('where').textContent === 'Rough note' && $('menu').hidden"))
+    js("[...document.querySelectorAll('.list h4 button')][0].click()")
+    settle()
+    check("every button without words says what it does", js("return [...document.querySelectorAll('button')].filter(b => b.offsetParent && !b.textContent.trim() && !b.getAttribute('aria-label')).length") == 0)
     check("+ on a folder starts a note there", until("S.into === 'Work' && $('title').textContent === 'Untitled'"))
     js("load(S.notes[0].key)")
     until("S.cur && !$('throw').hidden && $('throw').textContent === 'Delete'")
@@ -199,6 +212,10 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     js("load(S.notes.find(n => n.title === 'One').key)")
     until("S.cur && $('title').textContent === 'One'")
     shoot("web-bins")
+    js("[...$('sort').children][0].click()")
+    check("sorted by date", js("return $('list').querySelector('h4').textContent === 'Today' && document.querySelectorAll('.line').length === 3"))
+    shoot("web-date")
+    js("[...$('sort').children][1].click()")
     click(middle("document.querySelector('[title=\"Delete the folder Trips\"]')"))
     check("the bin of a folder asks first", until("!$('box').hidden && $('box').textContent.includes('the folder “Trips” and its 2 notes')"))
     js("document.querySelector('#box .danger').click()")
@@ -219,12 +236,41 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     typed("when is it?")
     page.enter()
     check("chat answers", until("$('said').textContent.includes('It is on Monday.')"))
+    shoot("web-chat")
+    wide = js("return $('aside').offsetWidth")
+    at = middle("$('grip')")
+    drag(at, (at[0] - 90, at[1]))
+    time.sleep(.1)
+    check("the right side can be made wider", js("return $('aside').offsetWidth") > wide + 70)
+    js("$('grip').ondblclick(); $('side').click()")
+    check("or hidden, with its buttons still there", js("return $('aside').hidden && !!$('gear').offsetParent"))
+    js("$('side').click(); $('help').click()")
+    check("help opens", js("return !$('box').hidden && $('box').textContent.includes('/account')"))
+    shoot("web-help")
+    js("$('box').hidden = true")
     js("tab('tube')")
     check("YouTube lists videos", until("document.querySelectorAll('.video').length === 1"))
     shoot("web-youtube")
     js("tab('notes'); $('gear').click()")
     check("settings open", until("!$('box').hidden && $('box').textContent.includes('Notes folder')"))
-    js("localStorage.paper = 'Night'; look()")
+    check("the folder is chosen in the computer's own window", js("return !document.querySelector('#box input.field') && document.querySelector('#move').textContent === 'Change…'"))
+    shoot("web-settings-light")
+    new = Path(other) / "My ឯកសារ"
+    new.mkdir()
+    chosen = mock.patch.object(picker, "choose", lambda start: {"chosen": str(new)})
+    chosen.start()
+    js("$('move').click()")
+    check("then it asks before it moves", until("$('box').textContent.includes('Move all your notes')") and not list(new.iterdir()))
+    js("document.querySelector('#box .main').click()")
+    check("and moves them", until("$('box').textContent.includes('now in')") and (new / "Notes" / "Work" / "Big plan" / "Big plan.txt").exists() and app.store.root.samefile(new))
+    chosen.stop()
+    with mock.patch.object(picker, "choose", lambda start: {"chosen": ""}):
+        js("$('gear').click()")
+        until("$('move')")
+        js("$('move').click()")
+        time.sleep(.3)
+        check("Cancel changes nothing", js("return !$('box').hidden && !$('move').disabled") and app.store.root.samefile(new))
+    js("[...document.querySelectorAll('.pair button')].find(b => b.textContent === 'Dark').click()")
     shoot("web-settings")
     js("$('box').hidden = true")
     js("const a = S.parts[0].area; a.focus()")
@@ -235,6 +281,7 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     page.goto(f"http://127.0.0.1:{web.server_port}/#secret")
     until("S.parts.length")
     check("and they come back, as plain text", js("return text().includes('last words') && document.title === 'TopNote'"))
+    check("and can be thrown away", js("return !$('throw').disabled"))
     page.call("Emulation.setDeviceMetricsOverride", {"width": 640, "height": 480, "deviceScaleFactor": 1, "mobile": False})
     time.sleep(.2)
     check("fits a small window", js("return document.documentElement.scrollWidth <= innerWidth"))
