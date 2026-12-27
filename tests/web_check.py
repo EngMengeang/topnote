@@ -166,9 +166,9 @@ with tempfile.TemporaryDirectory() as folder, cdp.hidden(cdp.find_browser()) as 
     settle()
     check("saving it again makes no second login", "Account 2" not in (app.store.notes / "Work" / "Big plan" / "Big plan.txt").read_text(encoding="utf-8"))
     js("$('go').click()")
-    check("a PDF is made and opened", until("!$('box').hidden", 20) and opened and opened[0].endswith("Big plan v1.pdf"))
-    if failed:
-        print("  the box:", js("return $('box').hidden + ' ' + $('box').textContent"), "status:", js("return $('status') ? $('status').textContent : ''"), "opened:", opened)
+    shown = until("!$('box').hidden", 20)
+    settle()  # the file is opened a moment after the message
+    check("a PDF is made and opened", shown and opened and opened[0].endswith("Big plan v1.pdf"))
     js("$('box').hidden = true; $('new').click()")
     check("a new note is empty", until("!S.cur && !text()"))
     js("[...document.querySelectorAll('.list h4 button')][0].click()")
