@@ -15,7 +15,9 @@ sys.path.insert(0, str(HERE.parent))
 import gemini
 import net
 import pdf
+import pretend
 import server
+import trash
 import youtube
 from core import App
 from storage import Store
@@ -30,6 +32,16 @@ NOTES = [
 ]
 
 
+bins = {}  # one pretend Trash for each try
+
+
+def throw_away(paths):
+    next(put for root, put in bins.items() if paths and root in paths[0].resolve().parents)(paths)
+
+
+trash.put = throw_away
+
+
 def run(case, binary, pictures, look, results):
     with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as other:
         store = Store(folder)
@@ -41,6 +53,7 @@ def run(case, binary, pictures, look, results):
             path.write_text(path.read_text(encoding="utf-8") + f"\nAccount: see Account {number} in {file.name} (folder {file.parent})\n", encoding="utf-8")
         app = App(store, {"GEMINI_API_KEY": "test"})
         app.fail = case == "trouble"
+        bins[Path(folder).resolve()] = pretend.trash(folder)
         door = server.make_server(app, "test", port=0)
         real = app.request
 

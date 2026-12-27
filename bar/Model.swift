@@ -796,7 +796,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         player.big = false
         message = Message(text: first, buttons: [("Delete", { [unowned self] in
             let asked = Date()
-            message = Message(text: "Are you sure? \(second) to the Deleted folder, next to your notes.", buttons: [("Yes, delete it", {
+            message = Message(text: "Are you sure? \(second) to the Trash.", buttons: [("Yes, delete it", {
                 if Date().timeIntervalSince(asked) > 0.7 { run() }
             })])
         })])

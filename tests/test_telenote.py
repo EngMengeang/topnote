@@ -20,8 +20,10 @@ import notes as library
 import ontop
 import pdf
 import picker
+import pretend
 import secrets_guard
 import server as bar_server
+import trash
 from core import App
 from settings import Settings
 from storage import Store, safe_name
@@ -55,6 +57,9 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.store = Store(self.dir.name)
+        fake = mock.patch.object(trash, "put", pretend.trash(self.dir.name))
+        fake.start()
+        self.addCleanup(fake.stop)
         self.app = App(self.store, {"GEMINI_API_KEY": "k"})
         self.seen = []
 
@@ -642,31 +647,25 @@ class Delete(Base):
         (path.parent / f"{name} v1.pdf").write_bytes(b"pdf")
         return self.app.note_key(path.relative_to(self.store.notes).as_posix())
 
-    def test_goes_to_the_deleted_folder_with_everything(self):
+    def test_goes_to_the_trash_with_everything(self):
         first, other = self.make("Work", "Plan"), self.make("Home", "Food")
         reply = self.app.request({"delete": first})
         self.assertEqual((reply["deleted"], [n["title"] for n in reply["notes"]]), (first, ["Food"]))
-        self.assertEqual([f for f in self.files() if f.startswith("Deleted")],
-                         ["Deleted/Notes/Work/Plan/Plan v1.pdf", "Deleted/Notes/Work/Plan/Plan.txt", "Deleted/Passnotes/Work/Plan/work_pass.txt"])
+        self.assertEqual([f for f in self.files() if f.startswith("Trashed")],
+                         ["Trashed/Notes/Work/Plan/Plan v1.pdf", "Trashed/Notes/Work/Plan/Plan.txt", "Trashed/Passnotes/Work/Plan/work_pass.txt"])
         self.assertEqual(self.store.topics(), ["Home"])  # the empty folder is gone
         self.assertIn("can't find", self.app.request({"delete": first})["message"])
         self.assertNotIn("deleted", self.app.request({"delete": "../../x"}))
         self.app.request({"delete": self.make("Work", "Plan")})  # the same name again
-        self.assertTrue((self.store.root / "Deleted/Notes/Work/Plan (2)/Plan.txt").exists())
-        self.assertTrue((self.store.root / "Deleted/Passnotes/Work/Plan (2)/work_pass.txt").exists())
+        self.assertTrue((self.store.root / "Trashed/Notes/Work/Plan (2)/Plan.txt").exists())
+        self.assertTrue((self.store.root / "Trashed/Passnotes/Work/Plan (2)/work_pass.txt").exists())
         self.assertEqual([n["key"] for n in self.app.request({"search": "words"})["notes"]], [other])
 
     def test_a_failure_changes_nothing(self):
         key, before = self.make("Work", "Plan"), self.files()
-        real = Path.rename
-
-        def broken(old, new):
-            if "Passnotes" not in str(old) and "Deleted" in str(new):
-                raise OSError(13, "Permission denied")
-            return real(old, new)
-
-        with mock.patch.object(Path, "rename", broken):
+        with mock.patch.object(trash, "put", side_effect=OSError(5, "the Trash did not take it")):
             reply = self.app.request({"delete": key})
+        self.assertIn("the Trash did not take it", reply["message"])
         self.assertNotIn("deleted", reply)
         self.assertEqual((self.files(), len(reply["notes"])), (before, 1))
 
@@ -675,26 +674,27 @@ class Delete(Base):
         other = self.make("Home", "Food")
         reply = self.app.request({"delete_folder": "Work"})
         self.assertEqual((set(reply["deleted"]), [n["key"] for n in reply["notes"]], self.store.topics()), (keys, [other], ["Home"]))
-        self.assertEqual(len([f for f in self.files() if f.startswith(("Deleted/Notes/Work/", "Deleted/Passnotes/Work/"))]), 6)
+        self.assertEqual(len([f for f in self.files() if f.startswith(("Trashed/Notes/Work/", "Trashed/Passnotes/Work/"))]), 6)
         self.assertFalse([f for f in self.files() if f.startswith(("Notes/Work", "Passnotes/Work"))])
         for wrong in ("Work", "", "..", ".", "../Notes", "Home/Food"):
             self.assertNotIn("deleted", self.app.request({"delete_folder": wrong}))
         self.make("Work", "Plan")
         self.app.request({"delete_folder": "Work"})
-        self.assertTrue((self.store.root / "Deleted/Notes/Work (2)/Plan/Plan.txt").exists())
-        self.assertTrue((self.store.root / "Deleted/Passnotes/Work (2)/Plan/work_pass.txt").exists())
+        self.assertTrue((self.store.root / "Trashed/Notes/Work (2)/Plan/Plan.txt").exists())
+        self.assertTrue((self.store.root / "Trashed/Passnotes/Work (2)/Plan/work_pass.txt").exists())
 
     def test_a_folder_that_fails_stays_whole(self):
         self.make("Work", "Plan")
         before, real = self.files(), Path.rename
 
-        def broken(old, new):
-            if "Passnotes" not in str(old) and "Deleted" in str(new):
+        def broken(old, new):  # a password file is open in another program on Windows
+            if "Passnotes" in str(old) and "leaving" in str(new):
                 raise OSError(13, "Permission denied")
             return real(old, new)
 
-        with mock.patch.object(Path, "rename", broken):
+        with mock.patch.object(Path, "rename", broken), mock.patch.object(trash, "put") as put:
             self.assertNotIn("deleted", self.app.request({"delete_folder": "Work"}))
+        put.assert_not_called()
         self.assertEqual(self.files(), before)
 
     def test_a_file_put_there_by_hand(self):
@@ -702,7 +702,55 @@ class Delete(Base):
         (self.store.notes / "Mine" / "a.txt").write_text("one")
         (self.store.notes / "Mine" / "b.txt").write_text("two")
         self.app.request({"delete": self.app.note_key("Mine/a.txt")})
-        self.assertEqual(self.files(), ["Deleted/Notes/Mine/a.txt", "Notes/Mine/b.txt"])
+        self.assertEqual(self.files(), ["Notes/Mine/b.txt", "Trashed/Notes/Mine/a.txt"])
+
+
+    def test_the_old_deleted_folder_goes_too(self):
+        (self.store.root / "Deleted" / "Notes").mkdir(parents=True)
+        (self.store.root / "Deleted" / "Notes" / "old.txt").write_text("old")
+        self.app.request({"delete": self.make("Work", "Plan")})
+        self.assertFalse((self.store.root / "Deleted").exists())
+        self.assertTrue((self.store.root / "Trashed/Deleted/Notes/old.txt").exists())
+
+
+class RealTrash(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("CI"), "it would fill your own Trash")
+    def test_put(self):
+        with tempfile.TemporaryDirectory(dir=Path.home()) as folder:
+            note, words = Path(folder) / f"TopNote test ខ្មែរ {os.getpid()}", f"topnote-{os.getpid()}"
+            for path in (note, Path(folder) / "two" / note.name):
+                path.mkdir(parents=True)
+                (path / "a.txt").write_text(words)
+            trash.put([note, Path(folder) / "two" / note.name, Path(folder) / "nothing"])
+            self.assertFalse(note.exists() or (Path(folder) / "two" / note.name).exists())
+        if os.name == "nt":
+            bins = Path(Path.home().anchor, "$Recycle.Bin").glob("*/$R*/a.txt")
+        elif sys.platform == "darwin":
+            try:
+                os.listdir(Path.home() / ".Trash")
+            except PermissionError:
+                return  # most Macs do not let programs look in the Trash
+            bins = (Path.home() / ".Trash").glob("TopNote test*/a.txt")
+        else:
+            bins = (Path.home() / ".local/share/Trash/files").glob("TopNote test*/a.txt")
+        self.assertEqual(len([p for p in bins if p.read_text() == words]), 2)
+
+    @unittest.skipIf(os.name == "nt", "the Trash of Linux")
+    def test_linux(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"XDG_DATA_HOME": folder + "/share"}):
+            one, two = Path(folder, "a", "Plan"), Path(folder, "b", "Plan")
+            for path in (one, two):
+                path.mkdir(parents=True)
+                (path / "x.txt").write_text(path.parent.name)
+            trash._linux([one, two])
+            files = Path(folder, "share", "Trash")
+            self.assertEqual([(files / "files" / n / "x.txt").read_text() for n in ("Plan", "Plan (2)")], ["a", "b"])
+            self.assertIn(f"Path={two}\n", (files / "info" / "Plan (2).trashinfo").read_text())
+            one.mkdir()
+            with self.assertRaises(OSError):
+                trash._linux([one, Path(folder, "gone")])
+            self.assertTrue(one.exists())
+            self.assertEqual(len(list((files / "info").iterdir())), 2)
 
 
 class WindowSettings(Base):

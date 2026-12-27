@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Video</title>
+<!-- The video in the YouTube tab. It comes from "localhost": many owners do not let their videos play on a page from 127.0.0.1. -->
+<style>html,body,iframe{margin:0;border:0;width:100%;height:100%;background:#000;overflow:hidden;display:block}</style>
+<script>
+"use strict";
+const id=location.hash.slice(1),YT="https://www.youtube.com",tell=(what,number)=>parent.postMessage({video:id,what,number},"*");
+if(/^[\w-]{11}$/.test(id)){
+  const f=document.createElement("iframe");f.allow="autoplay; fullscreen; encrypted-media; picture-in-picture";f.allowFullscreen=true;f.title="YouTube";
+  f.src=`${YT}/embed/${id}?autoplay=1&playsinline=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+  const say=x=>f.contentWindow.postMessage(JSON.stringify({id:1,channel:"widget",...x}),YT);let last;
+  const state=n=>{if(n!==last&&Number.isInteger(n)){last=n;tell("state",n)}};
+  addEventListener("message",e=>{if(e.origin!==YT||e.source!==f.contentWindow)return;let d;try{d=JSON.parse(e.data)}catch{return}
+    if(d.event==="onError"){last="error";tell("error",d.info)}else state(d.event==="onStateChange"?d.info:d.info?.playerState)});
+  // YouTube forgets what it hears before it is ready, so it is asked until the video plays or says why not
+  f.onload=()=>{const ask=()=>{if(last===1||last==="error"||--left<0)return clearInterval(t);say({event:"listening"});for(const x of ["onError","onStateChange"])say({event:"command",func:"addEventListener",args:[x]})};let left=80;const t=setInterval(ask,250)};
+  document.addEventListener("DOMContentLoaded",()=>document.body.append(f));
+}else tell("error",2);
+</script><body></body>

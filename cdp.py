@@ -238,7 +238,7 @@ def hidden(program):
     """A browser nobody sees, without your settings and gone afterwards."""
     profile = tempfile.mkdtemp(prefix="telenote-")
     try:
-        proc = subprocess.Popen([program, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={profile}", "--no-first-run",
+        proc = subprocess.Popen([program, "--headless=new", "--mute-audio", "--remote-debugging-port=0", f"--user-data-dir={profile}", "--no-first-run",
                                  "--disable-gpu", "--disable-extensions", "--disable-component-update", "--disable-background-networking", "about:blank"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         browser = None

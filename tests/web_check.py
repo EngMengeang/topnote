@@ -13,7 +13,9 @@ import cdp
 import chat
 import chrome_engine
 import picker
+import pretend
 import server
+import trash
 import youtube
 from core import App
 from storage import Store
@@ -41,6 +43,7 @@ opened, video = [], {"id": "aaaaaaaaaaa", "title": "A song", "by": "Band", "leng
 with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as other, cdp.hidden(cdp.find_browser()) as browser, \
         mock.patch.object(chrome_engine, "organize", organize), mock.patch.object(chrome_engine, "answer", answer), \
         mock.patch.object(youtube, "request", lambda wanted: {"account": False, "items": [video]}), \
+        mock.patch.object(trash, "put", lambda paths: pretend.trash(app.store.root)(paths)), \
         mock.patch.object(youtube, "for_words", lambda words: [video]), \
         mock.patch.object(App, "open_file", lambda self, path: opened.append(path) or True), \
         mock.patch.object(App, "launch", lambda self, path: opened.append(path)):
@@ -207,7 +210,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     time.sleep(.9)
     js("document.querySelector('#box .danger').click()")
     settle()
-    check("two answers delete it", not (app.store.notes / "Work" / "Old").exists() and (app.store.root / "Deleted" / "Notes" / "Work" / "Old").exists() and js("return S.notes.length") == 1)
+    check("two answers delete it", not (app.store.notes / "Work" / "Old").exists() and (app.store.root / "Trashed" / "Notes" / "Work" / "Old").exists() and js("return S.notes.length") == 1)
     app.store.save_note("Trips", "One", "One", "a")
     app.store.save_note("Trips", "Two", "Two", "b")
     js("$('new').click()")
@@ -226,7 +229,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     check("and again", js("return $('box').textContent.includes('Are you sure')") and (app.store.notes / "Trips").exists())
     js("document.querySelector('#box .danger').click()")
     settle()
-    check("two answers delete the folder", not (app.store.notes / "Trips").exists() and (app.store.root / "Deleted" / "Notes" / "Trips" / "Two").exists() and
+    check("two answers delete the folder", not (app.store.notes / "Trips").exists() and (app.store.root / "Trashed" / "Notes" / "Trips" / "Two").exists() and
           js("return S.notes.length === 1 && !S.cur && !S.into"))
     click(middle("document.querySelector('.line .bin')"))
     check("the bin of a note asks too, without opening it", until("!$('box').hidden && $('box').textContent.includes('Delete “Big plan”')") and js("return !S.cur"))
@@ -254,6 +257,12 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     js("tab('tube')")
     check("YouTube lists videos", until("document.querySelectorAll('.video').length === 1"))
     shoot("web-youtube")
+    js("play({id: 'wrong', title: 'Not a video'})")
+    check("a video that is gone says so", until("$('screen').textContent.includes('not on YouTube any more') && !$('screen').querySelector('button, iframe')"))
+    js("play({id: 'aaaaaaaaaaa', title: 'A song'}); const f = $('screen').querySelector('iframe'); dispatchEvent(new MessageEvent('message', {source: f.contentWindow, data: {video: 'aaaaaaaaaaa', what: 'error', number: 150}}))")
+    check("a video only for YouTube opens in a small window", js("let asked; const real = window.open; window.open = (...a) => { asked = a; return null }; $('screen').querySelector('button').click(); window.open = real; return asked[0] === 'https://www.youtube.com/watch?v=aaaaaaaaaaa'"))
+    shoot("web-only-youtube")
+    js("$('screen').replaceChildren()")
     js("$('suggest').click()")
     check("no videos are suggested for an empty page", js("return localStorage.suggest === '1' && S.tubeDo !== 'note'"))
     js("S.parts[0].area.value = 'exam about pipelines tomorrow'; S.dirty = true; suggestNow()")

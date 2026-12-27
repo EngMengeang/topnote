@@ -4,6 +4,7 @@ from pathlib import Path
 
 import notes as library
 import secrets_guard
+import trash
 from move import shown
 from storage import safe_name
 
@@ -134,33 +135,35 @@ def rename_folder(store, topic, text):
     return name
 
 
+def _throw_away(store, paths):
+    """To the computer's Trash, all or nothing. From there you can put it back."""
+    paths = [p for p in paths if p.exists()]
+    with _Steps():
+        for path in paths:  # is one of the files open in another program? Then stop before anything has gone
+            aside = path.with_name(f".{path.name}.leaving")
+            path.rename(aside)
+            aside.rename(path)
+        trash.put(paths)
+    old = store.root / "Deleted"  # where deleted notes stayed before
+    if old.is_dir():
+        try:
+            trash.put([old])
+        except OSError:
+            pass
+
+
 def delete_folder(store, topic):
-    """The whole folder goes into the Deleted folder, with its PDFs and password files. Nothing is erased."""
+    """The whole folder goes to the Trash, with its PDFs and password files."""
     if topic not in store.topics():
         raise RenameError("I can't find that folder any more.")
-    bin_, name, n = store.root / "Deleted", topic, 2
-    while any((bin_ / kind / name).exists() for kind in ("Notes", "Passnotes")):
-        name, n = f"{topic} ({n})", n + 1
-    with _Steps() as steps:
-        for kind in ("Passnotes", "Notes"):
-            (bin_ / kind).mkdir(parents=True, exist_ok=True)
-            steps.rename(store.root / kind / topic, bin_ / kind / name)
+    _throw_away(store, [store.root / kind / topic for kind in ("Notes", "Passnotes")])
 
 
 def delete_note(store, note):
-    """Into the Deleted folder, with its PDFs and its password file. Nothing is erased: put it back in Notes and it is there again."""
+    """To the Trash, with its PDFs and its password file. Put back from there, it is a note again."""
     path = Path(note["id"])
     own = len(path.parts) == 3 and path.parts[1] == path.stem  # else put here by hand: only this file goes
-    place = path.parent if own else path
-    bin_, n, name = store.root / "Deleted", 2, place.name
-    while (bin_ / "Notes" / place.with_name(name)).exists() or (bin_ / "Passnotes" / place.with_name(name)).exists():
-        name, n = f"{place.stem if not own else place.name} ({n}){'' if own else place.suffix}", n + 1
-    with _Steps() as steps:
-        for kind in ("Passnotes", "Notes") if own else ("Notes",):
-            if (store.root / kind / place).exists():
-                new = bin_ / kind / place.with_name(name)
-                new.parent.mkdir(parents=True, exist_ok=True)
-                steps.rename(store.root / kind / place, new)
+    _throw_away(store, [store.root / kind / path.parent for kind in ("Notes", "Passnotes")] if own else [store.notes / path])
     for kind in (store.passnotes, store.notes):
         folder = kind / path.parts[0]
         try:

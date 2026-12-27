@@ -557,7 +557,7 @@ func drive(_ bar: Bar) {
             model.message!.buttons[0].1(); settle(); check("a double click can't answer both", model.message != nil && there("Notes/" + path)); shoot("delete-second")
             model.message = nil; settle(); check("Not now keeps it", there("Notes/" + path) && model.current == note.key)
             model.askToDelete(note.key); model.message!.buttons[0].1(); wait(0.8); model.message!.buttons[0].1(); settle(); wait(0.2); settle(); shoot("delete-after")
-            check("two answers delete it", !there("Notes/" + path) && there("Deleted/Notes/" + path) && model.notes.count == count - 1 && model.message == nil)
+            check("two answers delete it", !there("Notes/" + path) && there("Trashed/Notes/" + path) && model.notes.count == count - 1 && model.message == nil)
             check("your rough note is back on the page", model.current == nil && page.string.contains("my rough words") && page.isEditable && panel.firstResponder === page)
             let other = model.notes[0], open = model.notes[1]; model.openNote(open.key); settle(); wait(0.2); let text = page.string
             model.askToDelete(other.key); model.message!.buttons[0].1(); wait(0.8); model.message!.buttons[0].1(); settle(); wait(0.2)
@@ -576,7 +576,7 @@ func drive(_ bar: Bar) {
             check("a click on the bin asks about the folder", model.message?.text.contains("the folder “\(folder)” and its 1 note") == true); shoot("delete-folder")
             model.message?.buttons[0].1(); wait(0.8); check("and asks again", model.message?.text.hasPrefix("Are you sure") == true && there("Notes/" + folder))
             model.message?.buttons[0].1(); settle(); wait(0.2); settle()
-            check("two answers delete the folder", !there("Notes/" + folder) && there("Deleted/Notes/" + folder) && model.notes.isEmpty && model.current == nil && page.string.contains("my rough words"))
+            check("two answers delete the folder", !there("Notes/" + folder) && there("Trashed/Notes/" + folder) && model.notes.isEmpty && model.current == nil && page.string.contains("my rough words"))
         },
         "title": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
