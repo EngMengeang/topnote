@@ -102,3 +102,7 @@ python3 tests/ui_check.py               # the Mac bar
 ```
 
 GitHub runs the first two on Windows, Linux and Mac after every change, and starts the real app there.
+
+## Owner
+
+TopNote is made and owned by [EngMengeang](https://github.com/EngMengeang). © 2026 EngMengeang. All rights reserved.
