@@ -37,6 +37,7 @@ final class Edges: NSView {
     }
 
     private func cursor(_ side: Side) -> NSCursor {
+        guard #available(macOS 15, *) else { return side.isSubset(of: [.left, .right]) ? .resizeLeftRight : side.isSubset(of: [.top, .bottom]) ? .resizeUpDown : .crosshair }
         let position: NSCursor.FrameResizePosition
         switch side {
         case [.left, .top]: position = .topLeft

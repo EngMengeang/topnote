@@ -245,11 +245,19 @@ struct SettingsPage: View {
                         Button("Show in Finder") { model.openFile(model.folder) }.buttonStyle(Push(kind: .quiet, z: z))
                     }
                 }
+                title("Google", z).padding(.top, 12 * z)
+                HStack(spacing: 8 * z) {
+                    Text(model.login == "in" ? "You are signed in." : "You are not signed in yet.").font(.system(size: 13 * z))
+                    if model.login == "in" {
+                        Button("Use another account…") { model.message = Message(text: "Sign out here, and sign in with another Google account?", buttons: [("Continue", { model.message = nil; model.signIn("other") })]) }.buttonStyle(Push(kind: .soft, z: z))
+                    } else { Button("Sign in with Google") { model.signIn("start") }.buttonStyle(Push(kind: .main, z: z)).spot("Settings sign in") }
+                }
                 title("YouTube", z).padding(.top, 12 * z)
                 toggle("Suggest videos for my note", "Google reads the note, never logins or /private notes.", model.autoSuggest, z) { model.autoSuggest.toggle() }
                 title("Screen", z).padding(.top, 12 * z)
                 row("Small bar", z) { choice(Small.allCases, style.small, z) { style.small = $0 } }
                     .help("When TopNote is closed: above every window, behind them, or only the logo.")
+                if Engine.inside { toggle("Open TopNote when I turn on my Mac", "", model.atLogin, z) { model.openAtLogin(!model.atLogin) } }
                 toggle("Keep open notes on top", "", style.noteOnTop, z) { style.noteOnTop.toggle() }
                 title("PDFs", z).padding(.top, 12 * z)
                 toggle("Open when ready", "", style.openPDF, z) { style.openPDF.toggle() }

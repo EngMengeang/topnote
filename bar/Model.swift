@@ -1,4 +1,5 @@
 // What the bar knows and does. The screens in Views.swift only show this.
+import ServiceManagement
 import AppKit
 import Combine
 
@@ -282,7 +283,43 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
 
     // MARK: starting, closing, moving between notes
 
+    // MARK: signing in to Google
+    @Published private(set) var login = ""
+    @Published private(set) var loginSaid = ""
+    @Published var welcoming = false { didSet { if welcoming { page.window?.makeFirstResponder(nil) } } }  // keys never reach the page behind it
+    private var googleWindow: pid_t = 0, looking: Timer?
+    func signIn(_ wanted: String) {
+        call(["login": wanted]) { [unowned self] reply in
+            guard let reply, let now = reply["login"] as? String else { return }
+            let was = login, waiting = now == "open" || now == "checking"
+            if login != now { login = now }
+            let words = now == "in" ? "" : reply["said"] as? String ?? ""
+            if loginSaid != words { loginSaid = words }
+            googleWindow = pid_t(reply["pid"] as? Int ?? 0)
+            if waiting && looking == nil { looking = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { [unowned self] _ in signIn("state") } }
+            if !waiting { looking?.invalidate(); looking = nil }
+            if now == "open" && was != "open" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [unowned self] in raise() } }
+            if waiting || now == "out" { if wanted != "cancel" && !welcoming { welcoming = true } }
+            if (was == "open" || was == "checking") && !waiting { comeUp() }
+        }
+    }
+    func raise() {  // Google's page comes to the front
+        guard login == "open", let app = NSRunningApplication(processIdentifier: googleWindow) else { return }
+        #if !UITEST
+        NSApp.yieldActivation(to: app)
+        app.activate()
+        #endif
+    }
+    var comeUp: () -> Void = {}
+    func leaveWelcome() { welcoming = false; loginSaid = ""; focusPage() }
+    func needsGoogle(_ words: String?) -> Bool {
+        guard words?.contains("Sign in to Google first") == true else { return false }
+        signIn("state")
+        return true
+    }
+
     func start() {
+        signIn("state")
         send(["text": "", "drawings": true]) { [unowned self] reply in
             update(reply)
             if current == nil && page.string.isEmpty { showDraft() }
@@ -290,7 +327,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     }
 
     func focusPage() {
-        guard renaming == nil, sketch == nil, !finding else { return }  // you are typing a name
+        guard renaming == nil, sketch == nil, !finding, !welcoming else { return }  // you are typing a name
         page.window?.makeFirstResponder(settings || player.big ? nil : page)
     }
 
@@ -320,6 +357,13 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         folder = values["folder"] as? String ?? folder
         pdfLogins = values["pdf_logins"] as? Bool ?? pdfLogins
         version = values["version"] as? String ?? version
+    }
+
+    @Published private(set) var atLogin = Engine.inside && SMAppService.mainApp.status == .enabled
+    func openAtLogin(_ on: Bool) {
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+        catch { message = Message(text: "Your Mac did not allow that. You can set it in System Settings, General, Login Items.") }
+        atLogin = SMAppService.mainApp.status == .enabled
     }
 
     func setPDFLogins(_ on: Bool) { send(["settings": ["pdf_logins": on]]) { [unowned self] reply in choices(reply) } }
@@ -622,7 +666,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
             var said = talk[i]
             said.question = reply?["question"] as? String ?? words  // a password in it is hidden now
             said.answer = reply?["answer"] as? String
-            if said.answer == nil { said.failed = reply?["failed"] as? String ?? "TopNote is not answering. Check that its window is still open." }
+            if said.answer == nil { _ = needsGoogle(reply?["failed"] as? String); said.failed = reply?["failed"] as? String ?? "TopNote is not answering. Quit it and open it again." }
             said.sources = (reply?["sources"] as? [[String: String]] ?? []).map { Said.Source(key: $0["key"] ?? "", title: $0["title"] ?? "") }
             talk[i] = said
             answered = !open || tab != .chat || listHidden
@@ -739,7 +783,8 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
                 sketch.news = new ? "The AI drew it. Tell it what to change, or change it yourself." : "The AI changed it. Undo brings yours back."
             } else {
                 sketch.asks = true
-                sketch.news = reply?["failed"] as? String ?? "TopNote is not answering. Check that its window is still open."
+                _ = needsGoogle(reply?["failed"] as? String)
+                sketch.news = reply?["failed"] as? String ?? "TopNote is not answering. Quit it and open it again."
             }
         }
     }
@@ -1010,6 +1055,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
             openNote(String(key))
             ready = String(key)
         } else {
+            if needsGoogle(reply["message"] as? String) { return }
             message = otherwise(reply["message"] as? String ?? "Something went wrong. Your text is still here.")
         }
     }
@@ -1230,7 +1276,11 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
 
     // MARK: talking to the program
 
+    // The program behind the bar needs a moment at the start. What you do before that waits for it.
+    var up = true { didSet { if up { let all = early; early = []; all.forEach { $0() } } } }
+    private var early: [() -> Void] = []
     private func call(_ body: [String: Any], done: @escaping ([String: Any]?) -> Void) {
+        guard up else { return early.append { [unowned self] in call(body, done: done) } }
         var request = URLRequest(url: URL(string: base + "api")!, timeoutInterval: 600)
         request.httpMethod = "POST"
         request.setValue(token, forHTTPHeaderField: "X-Telenote-Token")
@@ -1266,7 +1316,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
                 let waiting = queue
                 queue = []
                 finish()
-                message = Message(text: "TopNote is not answering. Check that its window is still open. Your text is still here.")
+                message = Message(text: "TopNote is not answering. Quit it and open it again. Your text is still here.")
                 failed()
                 waiting.forEach { $0.failed() }  // nothing that waited was saved either
             }

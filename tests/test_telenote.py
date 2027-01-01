@@ -869,6 +869,19 @@ class SigningIn(unittest.TestCase):
         self.assertEqual(reply["login"], "out")
         self.assertIn("closed before", reply["said"])
 
+    def test_sees_the_last_page_at_once(self):
+        """Not only when the browser writes its cookies, which takes up to half a minute."""
+        import login
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(chrome_engine, "PROFILE", Path(folder)), mock.patch.object(login.os, "name", "posix"), mock.patch.object(login, "_old", set()):
+            pages = Path(folder) / "Default" / "Sessions"
+            pages.mkdir(parents=True)
+            (pages / "Session_1").write_bytes(b"\x01" + login.ADDRESS.encode())
+            self.assertFalse(login._through(None))  # only on the way there
+            (pages / "Session_1").write_bytes(b"\x01https://www.google.com/search?hl=en&q=TopNote+is+connected&sei=1")
+            self.assertTrue(login._through(None))
+            login._old = login._sessions()  # from the last time
+            self.assertFalse(login._through(None))
+
     def test_knows_the_last_page(self):
         import login
         for title in ("TopNote is connected - Google Search", "https://www.google.com/search?hl=en&q=TopNote+is+connected - Google Chrome"):

@@ -19,7 +19,6 @@ from settings import DATA
 PROFILE = DATA / "chrome-profile"
 
 
-CHROME = cdp.find_browser()
 HOME = "https://www.google.com/search?udm=50&hl=en"
 BOX = "textarea"
 SIGNED_IN = PROFILE / "signed-in"
@@ -103,14 +102,15 @@ WARM = 90  # seconds Chrome stays ready after its last job, so the next one star
 
 
 def _start():
-    if not CHROME:
+    chrome = cdp.find_browser()  # asked each time: you may have installed it just now
+    if not chrome:
         raise net.NetError("Install Google Chrome first")
     close_leftover()
     port_file = PROFILE / "DevToolsActivePort"
     port_file.unlink(missing_ok=True)
-    command = [CHROME]
+    command = [chrome]
     if sys.platform == "darwin":  # -g: stay in the background; -W: wait until it closes
-        command = ["open", "-g", "-n", "-W", "-a", str(Path(CHROME).parents[2]), "--args"]
+        command = ["open", "-g", "-n", "-W", "-a", str(Path(chrome).parents[2]), "--args"]
     proc = subprocess.Popen(
         command + [f"--user-data-dir={PROFILE}", "--remote-debugging-port=0",
                    "--no-first-run", "--no-default-browser-check", "--disk-cache-size=30000000",

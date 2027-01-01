@@ -13,6 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import gemini
+import login
 import net
 import pdf
 import pretend
@@ -57,7 +58,12 @@ def run(case, binary, pictures, look, results):
         door = server.make_server(app, "test", port=0)
         real = app.request
 
+        if case == "login":
+            at.update(login="out")
+
         def request(data):
+            if case == "login" and "login" in data:
+                return sign_in(data["login"])
             if data.get("text") == "__stop__":
                 threading.Thread(target=lambda: (door.shutdown(), door.server_close())).start()
             return real(data)
@@ -89,6 +95,19 @@ def tube(path, own=False, secret=False):
 
 
 failed_once = set()
+
+
+at = {"login": "in", "said": ""}  # a pretend Google
+
+
+def sign_in(wanted):
+    if at["login"] == "open" and wanted in ("done", "cancel"):
+        at.update({"login": "out", "said": "The Google window was closed before you were signed in."} if wanted == "done" else {"login": "out", "said": ""})
+    if wanted in ("start", "other"):
+        at.update(login="open", said="", until=time.monotonic() + (1.5 if at.get("tried") else 99), tried=True)
+    if at["login"] == "open" and time.monotonic() > at["until"]:
+        at.update(login="in", said="You are signed in.")
+    return dict(at)
 
 
 def organize(draft, folders, key, model):
@@ -126,6 +145,7 @@ def main():
     pictures = Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="telenote-ui-"))
     pictures.mkdir(parents=True, exist_ok=True)
     gemini.organize = organize
+    login.request = lambda wanted: {"login": "in", "said": ""}
     gemini.answer = chat_answer
     youtube.fetch = tube
     youtube.account = lambda: True
@@ -135,7 +155,7 @@ def main():
         sources = sorted(str(p) for p in (HERE.parent / "bar").glob("*.swift")) + [str(HERE / "ui_drive.swift")]
         subprocess.run(["swiftc", "-D", "UITEST", *sources, "-o", str(binary)], check=True)
         results = {}
-        looks = {"rough": "light", "organize": "light", "find": "dark", "trouble": "dark", "first": "light", "settings": "light", "hide": "light", "motion": "light", "list": "light", "full": "light", "gallery": "light", "back": "light", "chat": "light", "youtube": "light", "suggest": "dark", "cover": "light", "into": "light", "rename": "light", "delete": "light", "title": "light", "draw": "light", "wild": "light", "drawnote": "light", "hidden": "light", "starts": "light", "loose": "light", "inline": "light", "ask": "light", "side": "light"}
+        looks = {"rough": "light", "organize": "light", "find": "dark", "trouble": "dark", "first": "light", "settings": "light", "hide": "light", "motion": "light", "list": "light", "full": "light", "gallery": "light", "back": "light", "login": "light", "chat": "light", "youtube": "light", "suggest": "dark", "cover": "light", "into": "light", "rename": "light", "delete": "light", "title": "light", "draw": "light", "wild": "light", "drawnote": "light", "hidden": "light", "starts": "light", "loose": "light", "inline": "light", "ask": "light", "side": "light"}
         only = os.environ.get("ONLY")  # some scenarios, like find,hide
         looks = {c: l for c, l in looks.items() if not only or c in only.split(",")}
         with ThreadPoolExecutor(6) as pool:  # more at once makes the timing checks unfair

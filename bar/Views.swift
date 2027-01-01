@@ -223,6 +223,7 @@ struct Sheet: View {
         .animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.28), value: model.listHidden)
         }
         .overlay { ZStack { if model.finding { Finder(model: model).transition(.opacity) } }.animation(.easeOut(duration: 0.12), value: model.finding) }
+        .overlay { ZStack { if model.welcoming { Welcome(model: model).transition(.opacity) } }.animation(.easeOut(duration: 0.15), value: model.welcoming) }
         .background(Color(Theme.sheet))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color(Theme.edge)))

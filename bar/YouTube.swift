@@ -21,6 +21,7 @@ final class Player: NSObject, ObservableObject {
     @Published private(set) var playing = false
     @Published private(set) var problem = ""
     @Published private(set) var account = false
+    @Published private(set) var needsGoogle = false
     @Published private(set) var videos: [Video] = []
     @Published private(set) var looking = false
     @Published private(set) var heading = ""
@@ -61,6 +62,7 @@ final class Player: NSObject, ObservableObject {
             guard let self, mine == self.search else { return }
             self.looking = false
             self.account = reply?["account"] as? Bool ?? self.account
+            self.needsGoogle = reply?["login"] as? Bool ?? false
             self.problem = reply == nil ? "TopNote is not answering." : reply?["problem"] as? String ?? ""
             self.videos = (reply?["items"] as? [[String: Any]] ?? []).map(Video.init)
         }
@@ -258,6 +260,8 @@ struct TubeView: View {
                         if player.heading == Player.note { Text("Reading your note…").font(.system(size: 12 * z)).foregroundStyle(Color(Theme.soft)) }
                     }
                     .frame(maxWidth: .infinity).padding(16 * z)
+                } else if player.needsGoogle {
+                    Button("Sign in with Google") { model.signIn("start") }.buttonStyle(Push(kind: .main, z: z)).padding(.top, 8 * z)
                 } else if player.videos.isEmpty && !player.heading.isEmpty && player.problem.isEmpty {
                     Text("Nothing found.").font(.system(size: 12.5 * z)).foregroundStyle(Color(Theme.soft)).padding(8 * z)
                 }

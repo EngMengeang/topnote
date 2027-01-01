@@ -51,6 +51,7 @@ final class LogoHost: NSHostingView<LivingLogo> {
 }
 
 final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let engine = Engine.inside ? Engine() : nil
     let store = UserDefaults.standard
     let normal = NSSize(width: 1080, height: 440), smallest = NSSize(width: 700, height: 400)
     var model: Model!
@@ -71,7 +72,9 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Edges.pointerFromBehind()
         let environment = ProcessInfo.processInfo.environment
-        model = Model(base: environment["TELENOTE_URL"] ?? "http://127.0.0.1:8765/", token: environment["TELENOTE_TOKEN"] ?? "")
+        if Engine.inside { takeOldChoices() }
+        model = Model(base: environment["TELENOTE_URL"] ?? "http://127.0.0.1:8765/", token: engine?.token ?? environment["TELENOTE_TOKEN"] ?? "")
+        model.comeUp = { [unowned self] in comeUp() }
         model.setOpen = { [unowned self] in set(open: $0) }
         model.changeZoom = { [unowned self] in zoomTo(model.zoom + $0) }
         model.resetZoom = { [unowned self] in zoomTo(1) }
@@ -94,11 +97,15 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.escape = { [unowned self] in
+            if model.open && model.welcoming {
+                if model.login != "open" && model.login != "checking" { model.leaveWelcome() }
+                return true
+            }
             guard model.open && (model.working != nil || model.settings || model.finding || (model.sketch != nil && model.sketch?.naming == nil)) else { return false }
             model.escape()
             return true
         }
-        panel.drawing = { [unowned self] in panel.firstResponder is NSText || model.sketch?.naming != nil || model.sketch?.thinking != nil ? nil : model.sketch }
+        panel.drawing = { [unowned self] in model.welcoming || panel.firstResponder is NSText || model.sketch?.naming != nil || model.sketch?.thinking != nil ? nil : model.sketch }
         panel.shortcut = { [unowned self] key, _ in shortcut(key) }
         let host = Host(rootView: Root(model: model, toggle: { [unowned self] in toggle() }, moved: { [unowned self] in remember() }))
         host.sizingOptions = []  // the window decides the size
@@ -126,12 +133,13 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         day?.tolerance = 10
         layout()
         panel.orderFrontRegardless()
-        model.start()
+        if let engine { begin(engine) } else { model.start() }
         #if UITEST
         drive(self)
         #else
         if let icon = environment["TELENOTE_ICON"].flatMap(NSImage.init(contentsOfFile:)) { NSApp.applicationIconImage = icon }
         addMenu()
+        if Engine.inside { addAppMenu() }
         registerHotKey()
         #endif
     }
@@ -161,6 +169,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func shortcut(_ key: String) -> Bool {
         guard model.open else { return false }
+        if model.welcoming && !["w", "full"].contains(key) { return key != "q" }
         if model.working != nil && [",", "f", "k"].contains(key) { return true }
         if model.finding && ["\r", "1", "2", "3", "n", ",", "\\"].contains(key) { model.endFind() }
         switch key {
@@ -324,7 +333,8 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Is the bar shown or only the logo, and above other windows or among them?
     func arrange() {
         let small = model.style.small
-        let level: NSWindow.Level = (model.open ? model.style.noteOnTop : small != .behind || model.news) ? .statusBar : .normal
+        let level: NSWindow.Level = model.login == "open" || !model.notice.isEmpty ? .normal  // Google's window must not be behind this one
+            : (model.open ? model.style.noteOnTop : small != .behind || model.news) ? .statusBar : .normal
         if panel.level != level { panel.level = level }
         let show = model.open || small != .hidden || model.news || welcome || closing
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -427,11 +437,73 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.removeObject(forKey: "anchor")
         layout()
     }
-    @objc func quit() {
+    @objc func quit() { NSApp.terminate(nil) }
+    private var leaving = false
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if UITEST
+        return .terminateNow
+        #else
+        guard !leaving, model.up else { return .terminateNow }
+        leaving = true  // your last words are saved first
+        var gone = false
+        let go = { if !gone { gone = true; NSApp.reply(toApplicationShouldTerminate: true) } }
         model.endSketch()
         model.save()
-        model.send(["poll": true]) { _ in NSApp.terminate(nil) }
-        Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { _ in NSApp.terminate(nil) }
+        model.send(["poll": true], failed: go) { _ in go() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: go)
+        return .terminateLater
+        #endif
+    }
+    func applicationWillTerminate(_ notification: Notification) { engine?.stop() }
+
+    // MARK: TopNote as an app
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { comeUp(); return false }
+    func comeUp() {
+        if !model.open { return set(open: true) }
+        #if !UITEST
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        #endif
+    }
+    func begin(_ engine: Engine) {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let byItself = event?.eventID == kAEOpenApplication && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        var first = true
+        model.up = false
+        engine.ready = { [unowned self] in
+            model.up = true
+            if first { first = false; model.start() }
+        }
+        engine.stopped = { [unowned self] in model.up = false }
+        engine.trouble = { text in
+            let alert = NSAlert()
+            alert.messageText = "TopNote can't open"
+            alert.informativeText = text
+            alert.addButton(withTitle: "Quit")
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+            NSApp.terminate(nil)
+        }
+        engine.start()
+        if !byItself { DispatchQueue.main.async { [unowned self] in set(open: true) } }  // you opened it, so it opens; when the Mac starts, it only waits at the top
+    }
+    // The look and sizes you chose before TopNote was an app.
+    func takeOldChoices() {
+        guard !store.bool(forKey: "app"), let old = store.persistentDomain(forName: "telenote-bar") else { return store.set(true, forKey: "app") }
+        for (key, value) in old where store.object(forKey: key) == nil { store.set(value, forKey: key) }
+        store.set(true, forKey: "app")
+    }
+    func addAppMenu() {
+        let main = NSMenu(), item = NSMenuItem(), menu = NSMenu()
+        menu.addItem(withTitle: "About TopNote", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        let choices = menu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",")
+        choices.target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit TopNote", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.submenu = menu
+        main.addItem(item)
+        NSApp.mainMenu = main
     }
 
     // Option+Space from any app. This way of registering needs no accessibility permission.
@@ -451,5 +523,5 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 let application = NSApplication.shared
 let bar = Bar()
 application.delegate = bar
-application.setActivationPolicy(.accessory)  // no Dock icon
+application.setActivationPolicy(Engine.inside ? .regular : .accessory)  // only the app is in the Dock
 application.run()

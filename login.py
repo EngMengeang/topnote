@@ -18,6 +18,8 @@ _door = threading.Lock()
 _wish = threading.Event()  # "I have signed in" or "Cancel" was clicked
 _now = {"state": "", "said": "", "cancel": False}
 _proc = None  # the browser with Google's page
+_old = set()  # what the browser wrote down the last time
+ARRIVED = (b"google.com/search?hl=en&q=TopNote+is+connected", b"google.com/sorry/")  # the last page, or a check for a human in front of it
 
 
 def _windows(pid):
@@ -81,10 +83,20 @@ def _front():
         subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=10, check=False)
 
 
+def _sessions():
+    return set((engine.PROFILE / "Default" / "Sessions").glob("Session_*"))
+
+
 def _through(proc):
     """Has the user finished? Only a hint: it is checked properly afterwards."""
     if os.name == "nt":
         return any(_last(title) for _, title in _windows(proc.pid))
+    for file in _sessions() - _old:  # the browser notes its open pages in a moment, but its cookies only twice a minute
+        try:
+            if any(page in file.read_bytes() for page in ARRIVED):
+                return True
+        except OSError:
+            pass
     for place in ("Default/Cookies", "Default/Network/Cookies"):
         file = engine.PROFILE / place
         if file.exists():
@@ -118,7 +130,7 @@ def _close(proc):
 
 
 def _run(other):
-    global _proc
+    global _proc, _old
     try:
         engine.close_if_idle()
         if engine.busy():
@@ -130,6 +142,7 @@ def _run(other):
         engine.PROFILE.mkdir(parents=True, exist_ok=True)
         _quiet()
         engine.tidy()
+        _old = _sessions()
         proc = _proc = subprocess.Popen([cdp.find_browser(), f"--user-data-dir={engine.PROFILE}", "--no-first-run", "--no-default-browser-check",
                                  "--disable-background-mode", "--window-size=980,800", "--new-window", ADDRESS],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -173,19 +186,7 @@ def request(wanted):
     elif wanted in ("done", "cancel") and _now["state"] == "open":
         _now["cancel"] = wanted == "cancel"
         _wish.set()
-    return {"login": _now["state"] or ("in" if engine.ready() else "out"), "said": _now["said"]}
-
-
-def first_time(tell):
-    """On the Mac, before the bar is there. It goes on by itself when you are signed in."""
-    while not engine.ready():
-        tell("Sign in to Google once, and TopNote can sort your notes and answer your questions.\n\nA Google window opens when you click OK. It closes by itself when you are done.")
-        request("start")
-        while _now["state"]:
-            time.sleep(0.3)
-        if not engine.ready():
-            tell(_now["said"] + "\n\nYou can write without it. TopNote asks again the next time it starts.")
-            return
+    return {"login": _now["state"] or ("in" if engine.ready() else "out"), "said": _now["said"], "pid": _proc.pid if _proc else 0}
 
 
 def stop():

@@ -320,6 +320,21 @@ func drive(_ bar: Bar) {
             style.noteOnTop = false; wait(); check("an open note can go behind", panel.level == .normal && !Style().noteOnTop)
             style.noteOnTop = true; style.small = .onTop; model.close(); wait(0.4); check("back on top", shows() && panel.level == .statusBar)
         },
+        "login": {
+            bar.set(open: true); wait(0.9)
+            check("a new user is welcomed", model.welcoming && spots["Sign in with Google"] != nil); picture("welcome")
+            type("x"); check("keys do not reach the page behind it", page.string.isEmpty)
+            press("Later"); check("Later lets you write", !model.welcoming); type("my words"); enter()
+            check("and you can write", page.string.contains("my words"))
+            command(","); wait(0.4); check("Settings says it", model.settings && model.login == "out"); model.showSettings(false)
+            model.signIn("start"); wait(1); check("the steps are on the page", model.welcoming && model.login == "open" && spots["Show the Google window"] != nil); picture("open")
+            check("Google's window is not behind TopNote", panel.level == .normal)
+            escape(); check("Esc does not lose the sign-in", model.welcoming)
+            press("It did not close by itself"); wait(1); check("says what went wrong", model.login == "out" && model.loginSaid.contains("closed")); picture("again")
+            press("Try again"); wait(3); check("sees by itself that you are in", model.login == "in" && model.welcoming); picture("in")
+            check("and is above the others again", panel.level == .statusBar)
+            press("Start writing"); check("back at your words", !model.welcoming && page.string.contains("my words"))
+        },
         "back": {
             func organizeIt() { model.organize(); wait(0.5) }
             type("exam on Friday"); enter()

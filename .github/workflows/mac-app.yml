@@ -1,0 +1,29 @@
+name: Mac app
+on:
+  push:
+    branches: [windows-app]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: bash mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TopNote-dmg
+          path: build/TopNote.dmg
+      - name: Install it and use it
+        run: python tests/mac_app_check.py pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-mac-app
+          path: pictures
