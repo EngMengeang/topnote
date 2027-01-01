@@ -18,6 +18,13 @@ In the Windows app, Ctrl+Shift+Space opens and hides TopNote from any program; s
 - Click the + of a folder and the next note goes there. Otherwise the AI chooses the folder.
 - Delete a note or a whole folder with the ••• beside it, or a right click. You are asked twice, and it goes to the Trash (the Recycle Bin on Windows). Put it back from there and it is in TopNote again.
 - Click the title of a note to rename it, or double-click a note or folder in the list. Its PDFs, password file and links change with it.
+- Write or draw by hand with the pen button at the top of the page, or `/draw`: pen, highlighter, eraser, five colours, three sizes, undo. A pen that feels pressure makes thicker lines on a touch screen.
+  Once you use a pen, a resting hand writes nothing and fingers move the paper. Two fingers, or the mouse wheel, move it too; pinch makes it bigger.
+  Every line is saved at once. Click the handwriting in the note to go on with it; the red x takes it out of the note. It is in the PDF too.
+- **Phone or iPad**, on that paper: scan the code with the camera of a phone or tablet on the same Wi-Fi, and write there, also with Apple Pencil. There is nothing to install.
+  The code opens that one drawing and nothing else, until you press Done. The computer must stay on, with the paper open.
+- Handwriting is never sent to the AI and cannot be searched. Organize puts it back in its place; a note with only handwriting goes to the folder "Handwriting".
+  The files are `<your folder>/Pen/*.svg`, ordinary pictures. One you took out of a note goes to the Trash after a week.
 - Draw a pipeline with the button at the top of the page, or `/pipeline`. `/pipeline how an online order works` lets the AI draw it at once. You change it right in the note: drag a box to move it,
   double-click it to rename it, **Add box** makes a new one. Click beside the drawing, or **Done**, when you are finished.
   Click a green + and an arrow follows the mouse: click a box to connect it, or an empty place to leave it there. Its round end can go to a box later.

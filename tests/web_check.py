@@ -13,6 +13,7 @@ import cdp
 import chat
 import chrome_engine
 import login
+import pen
 import picker
 import pretend
 import server
@@ -122,7 +123,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     check("saves a line", "meeting on Monday ប្រជុំ" in draft())
     check("a password is never saved", "Hunter2x9" not in draft() and "Hunter2x9" not in js("return text()"))
     typed("/")
-    check("/ opens the menu", until("!$('slash').hidden && $('slash').children.length === 9"))
+    check("/ opens the menu", until("!$('slash').hidden && $('slash').children.length === 10"))
     shoot("web-slash")
     typed("pi")
     check("and it follows what you type", js("return $('slash').children.length === 1 && $('slash').textContent.includes('/pipeline')"))
@@ -488,6 +489,112 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     shoot("web-stop")
     click(middle("$('wait').querySelector('button')"))
     check("and your words are still there", until("!S.busy && $('box').hidden", 4) and js("return text().includes('stop me please') && !S.cur"))
+    # writing with a pen
+    count = lambda: js("return S.parts.filter(p => p.pen).length")
+
+    def inner(code):  # inside the paper, which is a page of its own
+        main = page.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
+        world = [e["params"]["context"] for e in browser.events if e["method"] == "Runtime.executionContextCreated"]
+        world = [c["id"] for c in world if c["auxData"].get("isDefault") and c["auxData"]["frameId"] != main and c["origin"].endswith(f":{web.server_port}")]
+        return page.call("Runtime.evaluate", {"expression": code, "contextId": world[-1], "returnByValue": True})["result"].get("value")
+    js("S.parts[0].area.focus()")
+    click(middle("$('hand')"))
+    check("the pen button opens a paper", until("S.ink && !$('ink').hidden && document.querySelector('#ink iframe').contentDocument?.getElementById('live')") and count() == 1)
+    time.sleep(.5)
+    js("$('goback').click()")
+    check("Back leaves it, and an empty paper goes again", until("!S.ink && $('ink').hidden") and count() == 0)
+    settle()
+    js("run('/draw')")
+    until("S.ink && document.querySelector('#ink iframe:not(.off)').contentDocument?.getElementById('tools')?.children.length === 3")
+    time.sleep(.5)
+    left, top, wide = js("const r = document.querySelector('#ink iframe:not(.off)').getBoundingClientRect(); return [r.x, r.y, r.width]")
+    def scribble(y, x=120):
+        drag([left + x, top + y], [left + x + 260, top + y + 60])
+    scribble(150)
+    scribble(230)
+    check("a mouse writes", inner("strokes.size") == 2)
+    inner("$('tools').children[1].click()")
+    scribble(300)
+    check("the highlighter too", inner("[...strokes.values()].pop().t") == "marker")
+    inner("$('tools').children[2].click()")
+    drag([left + 180, top + 210], [left + 180, top + 262])
+    check("the eraser takes a whole line", inner("strokes.size") == 2)
+    inner("$('undo').click()")
+    check("Undo brings it back", inner("strokes.size") == 3)
+    check("the paper does not jump when you change tools", inner("['pen', 'eraser', 'marker'].map(t => { mine.tool = t; tools(); return $('paper').getBoundingClientRect().top }).join()").count("53") == 3)
+    name = js("return S.ink.p.pen")
+    end = time.monotonic() + 4
+    while time.monotonic() < end and len(app.pens.page(name).strokes) != 3:
+        time.sleep(.05)
+    check("every line is kept at once", len(app.pens.page(name).strokes) == 3)
+    with mock.patch.object(pen, "address", lambda: "127.0.0.1"):
+        inner("$('phone').click()")
+        check("shows a code for the phone", until("document.querySelector('#ink iframe:not(.off)').contentDocument.querySelector('.card img')"))
+        time.sleep(.3)
+        shoot("web-pen-phone")
+        phone = browser.new_page()
+        phone.call("Runtime.enable")
+        phone.call("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 780, "deviceScaleFactor": 2, "mobile": True})
+        phone.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 3})
+        phone.goto(app.pens.door.url)
+        on_phone = lambda code: phone.evaluate(f"() => {{ return {code} }}")
+        end = time.monotonic() + 6
+        while time.monotonic() < end and on_phone("strokes.size") != 3:
+            time.sleep(.05)
+        check("the phone shows what is there", on_phone("strokes.size") == 3)
+
+        def touch(kind, *points):
+            phone.call("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]})
+        touch("touchStart", (80, 400))
+        for i in range(1, 9):
+            touch("touchMove", (80 + i * 25, 400 + i * 8))
+        touch("touchEnd")
+        check("a finger writes", on_phone("strokes.size") == 4)
+        end = time.monotonic() + 6
+        while time.monotonic() < end and inner("strokes.size") != 4:
+            time.sleep(.05)
+        check("and the computer shows it", inner("strokes.size") == 4 and inner("$('over').hidden && $('phone').textContent") == "Connected")
+        was = on_phone("view.y")
+        touch("touchStart", (150, 500), (250, 500))
+        for i in range(1, 9):
+            touch("touchMove", (150, 500 - i * 20), (250, 500 - i * 20))
+        touch("touchEnd")
+        check("two fingers move the paper and write nothing", on_phone("view.y") < was and on_phone("strokes.size") == 4)
+        at_ = on_phone("(() => { const e = (t, id, x, p) => L.dispatchEvent(new PointerEvent(t, {pointerId: id, pointerType: 'pen', pressure: p, clientX: x, clientY: 600, buttons: 1, bubbles: true})); e('pointerdown', 9, 100, .2); e('pointermove', 9, 160, .9); e('pointerup', 9, 160, 0); return [...strokes.values()].pop().p.filter((_, i) => i % 3 === 2) })()")
+        check("a pen that presses harder makes a thicker line", at_ == [.2, .9])
+        touch("touchStart", (100, 650))
+        touch("touchMove", (200, 660))
+        touch("touchEnd")
+        check("after a pen, a resting hand writes nothing", on_phone("strokes.size") == 5)
+        if pictures:
+            (pictures / "web-pen-on-phone.png").write_bytes(base64.b64decode(phone.call("Page.captureScreenshot")["data"]))
+        end = time.monotonic() + 6
+        while time.monotonic() < end and inner("strokes.size") != 5:
+            time.sleep(.05)
+        time.sleep(3.6)
+        shoot("web-pen")
+        inner("$('done').click()")
+        check("Done goes back to the note", until("!S.ink && $('ink').hidden && document.querySelector('.hand img')?.naturalWidth > 0"))
+        check("the phone cannot get in any more", app.pens.door is None)
+        on_phone("sync()")
+        phone.close()
+    settle()
+    check("the note keeps its place", f"[pen:{name}]" in draft())
+    shoot("web-pen-in-note")
+    js("S.parts.find(p => p.pen).box.querySelector('.inked').click()")
+    until("S.ink")
+    time.sleep(.6)
+    check("a click opens it again", inner("strokes.size") == 5)
+    page.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+    check("Esc goes back", until("!S.ink"))
+    js("S.parts.find(p => p.pen).box.querySelector('.gone').click()")
+    check("the x takes it out", count() == 0)
+    js("$('back').click()")
+    check("and it can come back", until("S.parts.some(p => p.pen)"))
+    settle()
+    js("remove(S.parts.find(p => p.pen))")
+    js("$('back').hidden = true")
+    settle()
     at = {"login": "out", "said": ""}
 
     def pretend_login(wanted):

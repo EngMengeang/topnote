@@ -6,10 +6,12 @@ import threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import pen
+
 WEB = Path(__file__).resolve().parent / "web"
-FILES = {"/player": ("player.html", "text/html; charset=utf-8"), "/": ("index.html", "text/html; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml")}
+FILES = {"/player": ("player.html", "text/html; charset=utf-8"), "/": ("index.html", "text/html; charset=utf-8"), "/pen.html": ("pen.html", "text/html; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml")}
 RULES = ("default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-         "img-src 'self' data: https://i.ytimg.com; frame-src http://localhost:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+         "img-src 'self' data: https://i.ytimg.com; frame-src 'self' http://localhost:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 PLAYER = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src https://www.youtube.com; "
           "base-uri 'none'; form-action 'none'; frame-ancestors http://127.0.0.1:* http://localhost:*")
 PORT = 8765  # a fixed number, so a second copy of TopNote cannot start
@@ -24,7 +26,7 @@ def make_server(app, token, port=PORT):
             name, kind = FILES[self.path]
             data = (WEB / name).read_bytes()
             self.send_response(200)
-            for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-cache", "Content-Security-Policy": PLAYER if name == "player.html" else RULES,
+            for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-cache", "Content-Security-Policy": PLAYER if name == "player.html" else pen.RULES + "'self'" if name == "pen.html" else RULES,
                                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}.items():
                 self.send_header(key, value)
             self.end_headers()

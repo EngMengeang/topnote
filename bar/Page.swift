@@ -31,7 +31,10 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
     var line: CGFloat { (Page.rough.line * zoom).rounded() }
 
     // Pipelines on this page. You see the drawing; its lines are there, but hidden.
-    private var drawings: [(range: NSRange, pipeline: Pipeline, plan: Plan, scale: CGFloat, height: CGFloat, live: Bool)] = []
+    private typealias Drawing = (range: NSRange, pipeline: Pipeline, plan: Plan, scale: CGFloat, height: CGFloat, live: Bool, ink: String?)
+    private var drawings: [Drawing] = []
+    var inks: [String: NSImage] = [:]  // what you wrote by hand, as pictures
+    var needInk: (String) -> Void = { _ in }
     var openDrawing: (NSRange) -> Void = { _ in }
     var leaveDrawing: () -> Bool = { true }  // no: the AI is drawing, so the page waits
     static func gutter(_ width: CGFloat, _ zoom: CGFloat) -> CGFloat { max(36 * zoom, ((width - 760 * zoom) / 2).rounded()) }
@@ -165,7 +168,7 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
         return true
     }
 
-    private func card(_ d: (range: NSRange, pipeline: Pipeline, plan: Plan, scale: CGFloat, height: CGFloat, live: Bool)) -> NSRect {
+    private func card(_ d: Drawing) -> NSRect {
         guard let layout = layoutManager, let box = textContainer else { return .zero }
         layout.ensureLayout(for: box)
         let glyph = layout.glyphIndexForCharacter(at: d.range.location > 0 ? d.range.location : NSMaxRange(d.range) - 1)
@@ -173,21 +176,40 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
         return NSRect(x: textContainerInset.width + 5, y: y + 4 * zoom, width: bounds.width - textContainerInset.width * 2 - 10, height: d.height - 8 * zoom)
     }
 
+    private func inkWidth(_ card: CGFloat) -> CGFloat { min(card - 20 * zoom, 1000 * zoom) }
+
+    private func drawCross(_ cross: NSRect) {
+        let c = NSPoint(x: cross.midX, y: cross.midY), arm = 3.6 * zoom, x = NSBezierPath()
+        Theme.sheet.setFill(); NSBezierPath(ovalIn: cross).fill()
+        x.move(to: NSPoint(x: c.x - arm, y: c.y - arm)); x.line(to: NSPoint(x: c.x + arm, y: c.y + arm))
+        x.move(to: NSPoint(x: c.x + arm, y: c.y - arm)); x.line(to: NSPoint(x: c.x - arm, y: c.y + arm))
+        x.lineWidth = 2 * zoom; x.lineCapStyle = .round
+        rgb(0xc0362c).setStroke(); x.stroke()
+    }
+
     private func drawPipelines() {
         drawn = []
         for d in drawings where !d.live {
             let card = card(d), shape = NSBezierPath(roundedRect: card, xRadius: 10, yRadius: 10)
-            Theme.side.setFill(); shape.fill()
+            (d.ink == nil ? Theme.side : .white).setFill(); shape.fill()
             let picked = selectedRange().length > 0 && NSIntersectionRange(selectedRange(), d.range).length == d.range.length
             (picked ? Theme.good : Theme.edge).setStroke(); shape.lineWidth = picked ? 2.5 : 1; shape.stroke()
             let size = CGSize(width: d.plan.size.width * d.scale, height: d.plan.size.height * d.scale)
-            let cross = NSRect(x: card.maxX - 27 * zoom, y: card.minY + 6 * zoom, width: 21 * zoom, height: 21 * zoom), c = NSPoint(x: cross.midX, y: cross.midY), arm = 3.6 * zoom
-            Theme.sheet.setFill(); NSBezierPath(ovalIn: cross).fill()
-            let x = NSBezierPath()
-            x.move(to: NSPoint(x: c.x - arm, y: c.y - arm)); x.line(to: NSPoint(x: c.x + arm, y: c.y + arm))
-            x.move(to: NSPoint(x: c.x + arm, y: c.y - arm)); x.line(to: NSPoint(x: c.x - arm, y: c.y + arm))
-            x.lineWidth = 2 * zoom; x.lineCapStyle = .round
-            rgb(0xc0362c).setStroke(); x.stroke()
+            let cross = NSRect(x: card.maxX - 27 * zoom, y: card.minY + 6 * zoom, width: 21 * zoom, height: 21 * zoom)
+            defer { if d.ink == nil { drawCross(cross) } }
+            if let ink = d.ink {
+                if let picture = inks[ink], picture.size.width > 0 {
+                    let wide = inkWidth(card.width)
+                    picture.draw(in: NSRect(x: card.midX - wide / 2, y: card.minY + 10 * zoom, width: wide, height: wide * picture.size.height / picture.size.width),
+                                 from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                } else {
+                    let words = NSAttributedString(string: "Click to write with a pen", attributes: [.font: NSFont.systemFont(ofSize: 13 * zoom), .foregroundColor: NSColor.gray]), size = words.size()
+                    words.draw(at: NSPoint(x: card.midX - size.width / 2, y: card.midY - size.height / 2))
+                }
+                drawn.append((card, d.range, [], cross.insetBy(dx: -4 * zoom, dy: -4 * zoom)))
+                drawCross(cross)
+                continue
+            }
             let corner = CGPoint(x: card.midX - size.width / 2, y: card.midY - size.height / 2)
             d.plan.draw(d.pipeline, at: corner, scale: d.scale, color: ruled ? Theme.good : accent, z: zoom)
             drawn.append((card, d.range, d.plan.boxes.map { NSRect(x: corner.x + $0.minX * d.scale, y: corner.y + $0.minY * d.scale, width: $0.width * d.scale, height: $0.height * d.scale) }, cross.insetBy(dx: -4 * zoom, dy: -4 * zoom)))
@@ -221,15 +243,30 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
                 if ruled { height = (height / line).rounded(.down) * line }
             }
             if ruled { height = (height / line).rounded(.up) * line }
-            let flat = base.mutableCopy() as! NSMutableParagraphStyle
-            flat.minimumLineHeight = 0; flat.maximumLineHeight = 0; flat.lineSpacing = 0; flat.paragraphSpacing = 0; flat.paragraphSpacingBefore = 0
-            storage.setAttributes([.font: NSFont.systemFont(ofSize: 0.1), .foregroundColor: NSColor.clear, .drawn: true], range: range)
-            storage.addAttribute(.paragraphStyle, value: flat, range: whole.paragraphRange(for: range))
-            let room = flat.mutableCopy() as! NSMutableParagraphStyle, above = range.location > 0
-            if above { room.paragraphSpacingBefore = height } else { room.paragraphSpacing = height }
-            storage.addAttribute(.paragraphStyle, value: room, range: whole.paragraphRange(for: NSRange(location: above ? range.location : NSMaxRange(range) - 1, length: 0)))
-            drawings.append((range, pipeline, plan, scale, height, block == live))
+            hide(storage, whole, base, range, height)
+            drawings.append((range, pipeline, plan, scale, height, block == live, nil))
         }
+        for (i, text) in lines.enumerated() {
+            guard let id = Ink.id(text) else { continue }
+            if inks[id] == nil { inks[id] = NSImage(); needInk(id) }  // its picture comes in a moment
+            let size = inks[id]!.size, wide = inkWidth(width + 64 * zoom)
+            var height = (size.width > 0 ? wide * size.height / size.width : 50 * zoom) + 28 * zoom
+            if ruled { height = (height / line).rounded(.up) * line }
+            let range = NSRange(location: starts[i], length: (text as NSString).length)
+            hide(storage, whole, base, range, height)
+            drawings.append((range, Pipeline(), Page.nothing, 1, height, false, id))
+        }
+    }
+    private static let nothing = Plan.of(Pipeline("Step ->"), width: 400, z: 1)
+
+    private func hide(_ storage: NSTextStorage, _ whole: NSString, _ base: NSParagraphStyle, _ range: NSRange, _ height: CGFloat) {
+        let flat = base.mutableCopy() as! NSMutableParagraphStyle
+        flat.minimumLineHeight = 0; flat.maximumLineHeight = 0; flat.lineSpacing = 0; flat.paragraphSpacing = 0; flat.paragraphSpacingBefore = 0
+        storage.setAttributes([.font: NSFont.systemFont(ofSize: 0.1), .foregroundColor: NSColor.clear, .drawn: true], range: range)
+        storage.addAttribute(.paragraphStyle, value: flat, range: whole.paragraphRange(for: range))
+        let room = flat.mutableCopy() as! NSMutableParagraphStyle, above = range.location > 0
+        if above { room.paragraphSpacingBefore = height } else { room.paragraphSpacing = height }
+        storage.addAttribute(.paragraphStyle, value: room, range: whole.paragraphRange(for: NSRange(location: above ? range.location : NSMaxRange(range) - 1, length: 0)))
     }
 
     // MARK: writing around a drawing. The cursor goes past it, and its hidden lines cannot be broken.

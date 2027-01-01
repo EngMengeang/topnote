@@ -173,7 +173,7 @@ func drive(_ bar: Bar) {
             try? NSBitmapImageRep(data: Logo.menuIcon.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: pictures + "/menu-icon.png"))
             picture("empty"); check("no notes yet", model.notes.isEmpty)
             check("empty note is not sent to the AI", { command("\r"); return model.working == nil }())
-            panel.setContentSize(NSSize(width: 700, height: 400)); type("/"); picture("smallest"); check("menu opens", model.slash.count == 9)
+            panel.setContentSize(NSSize(width: 700, height: 400)); type("/"); picture("smallest"); check("menu opens", model.slash.count == 10)
             down(); down(); check("arrows choose", model.slashIndex == 2); escape(); check("Esc closes only the menu", model.slash.isEmpty && model.open)
             let area = panel.screen!.visibleFrame, edges = bar.edges
             let start = NSRect(x: area.midX.rounded() - 380, y: area.midY.rounded() - 250, width: 760, height: 500)
@@ -910,6 +910,60 @@ model.into = "Computer Vision"; wait(0.2); shoot("into-picked"); check("the page
                 if !("\n" + page.string + "\n").contains("\n" + flow + "\n") { broken += 1 }
             }
             check("300 random keys around it never break it", broken == 0); settle()
+        },
+        "pen": {  // writing by hand, on the same paper a phone gets
+            func ask(_ script: String) -> Any? {
+                var out: Any?, back = false
+                model.ink?.web.evaluateJavaScript(script) { value, _ in out = value; back = true }
+                let end = Date().addingTimeInterval(4)
+                while !back && Date() < end { wait(0.03) }
+                return out
+            }
+            func until(_ test: () -> Bool) -> Bool {
+                let end = Date().addingTimeInterval(8)
+                while !test() && Date() < end { wait(0.05) }
+                return test()
+            }
+            let lines = "for (const y of [120, 240]) { const e = (t, x, p) => L.dispatchEvent(new PointerEvent(t, {pointerId: 1, pointerType: 'pen', pressure: p, clientX: x, clientY: 120 + y + x / 9, buttons: 1, bubbles: true})); e('pointerdown', 90, .2); for (let i = 1; i < 30; i++) e('pointermove', 90 + i * 12, .2 + i / 40); e('pointerup', 440, 0) } strokes.size"
+            type("before"); enter()
+            press("Write or draw with a pen")
+            check("the pen button opens a paper", model.ink != nil && until { ask("strokes.size") as? Int == 0 && ask("rev > 0") as? Bool == true })
+            check("its place is in the note", page.string.contains("[pen:"))
+            press("Back (⌘[)")
+            check("Back leaves it, and an empty paper goes again", model.ink == nil && !page.string.contains("[pen:") && page.string.hasPrefix("before"))
+            settle()
+            type("/draw"); enter()
+            check("/draw opens one too", model.ink != nil && until { ask("rev > 0") as? Bool == true })
+            check("a pen writes", ask(lines) as? Int == 2)
+            check("⌘Z is for the paper", { command("z"); return until { ask("strokes.size") as? Int == 1 } }())
+            panel.makeFirstResponder(model.ink?.web)
+            _ = ask("redo(); 1")
+            let id = model.ink!.id
+            check("its lines are counted", until { model.ink?.count == 2 })
+            wait(0.3); let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/pen-paper.png"]; try? task.run(); task.waitUntilExit()
+            _ = ask("finish(); 1")
+            check("Done goes back to the note", until { model.ink == nil } && page.string.contains("[pen:\(id)]"))
+            check("and the note shows it", until { (page.inks[id]?.size.width ?? 0) > 0 })
+            settle()
+            check("it is in the draft", model.draft.contains("[pen:\(id)]"))
+            type("after"); enter()
+            check("you write on below it", page.string.contains("[pen:\(id)]\n") && page.string.contains("after"))
+            picture("pen-note")
+            if let area = page.drawn.first?.area {
+                let at = page.convert(NSPoint(x: area.midX, y: area.midY), to: nil)
+                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    panel.sendEvent(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); wait(0.05)
+                }
+            }
+            check("a click opens it again", until { ask("strokes.size") as? Int == 2 })
+            escape()
+            check("Esc goes back to the note", model.ink == nil && model.open)
+            page.undoManager?.removeAllActions(); steps = true
+            if let cross = page.drawn.first { step { page.deleteDrawing(cross.range) } }
+            steps = false
+            check("the x takes it out", !page.string.contains("[pen:"))
+            command("z")
+            check("⌘Z brings it back", page.string.contains("[pen:\(id)]"))
         },
         "drawnote": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }

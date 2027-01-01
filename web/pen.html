@@ -1,0 +1,123 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Write with a pen · TopNote</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{--good:#1f8a4c;--ink:#2c2b29;--soft:#6b6863;--edge:#e3e1dd;--bad:#c0362c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#efeeec;color:var(--ink);font:14px/1.45 -apple-system,"Segoe UI",system-ui,"Noto Sans Khmer","Khmer UI",sans-serif;position:fixed;inset:0}
+body{display:flex;flex-direction:column}
+#bar{flex:none;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:calc(7px + env(safe-area-inset-top)) 10px 7px;background:#fff;border-bottom:1px solid var(--edge);z-index:2}
+#bar>div{display:flex;gap:2px;align-items:center}#bar .gap{flex:1}
+button{font:inherit;color:inherit;border:0;background:none;border-radius:8px;height:38px;min-width:38px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer}
+button:hover{background:#37352f0e}button.on{background:#37352f1c}button:disabled{opacity:.3;cursor:default}button:focus-visible{outline:2px solid var(--good)}
+button.main{background:var(--good);color:#fff;font-weight:600;padding:0 14px}button.soft{background:#37352f12;font-weight:600;padding:0 13px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.dot{min-width:32px;padding:0}.dot i{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1px #0002}.dot.on i{outline:2.5px solid var(--ink);outline-offset:2px}.dot.on{background:none}
+.size{min-width:34px;padding:0}.size i{border-radius:50%;background:var(--ink)}
+#paper{flex:1;position:relative;min-height:0;touch-action:none;overflow:hidden}canvas{position:absolute;left:0;top:0;touch-action:none}#live{cursor:crosshair}
+#say{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#2c2b29;color:#fff;padding:8px 15px;border-radius:99px;max-width:calc(100% - 24px);text-align:center;pointer-events:none}#say.bad{background:var(--bad)}
+.over{position:absolute;inset:0;background:#0006;display:flex;align-items:center;justify-content:center;padding:14px;z-index:3;overflow:auto}.card{background:#fff;border-radius:16px;padding:22px 24px;max-width:440px;width:100%;box-shadow:0 16px 60px #0005;text-align:center;margin:auto}
+.card b{font-size:18px}.card img{display:block;width:min(210px,42vh);margin:10px auto;image-rendering:pixelated}.card ol{text-align:left;margin:10px 0;padding-left:22px}.card li{margin:4px 0}.card p{color:var(--soft);margin:10px 0;font-size:13px}.card .foot{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}.card code{user-select:text;-webkit-user-select:text;word-break:break-all;font-size:12px}
+@media(max-width:900px){#bar{gap:4px 3px}#phone .more{display:none}}@media(max-width:720px){#bar{gap:2px 4px;padding-left:6px;padding-right:6px}#bar button{min-width:35px;padding:0 6px}#bar .dot{min-width:29px}#bar .main,#bar .soft{padding:0 11px}#phone span{display:none}#bar{padding-right:4px}}
+</style>
+<div id="bar"><div><button id="done" class="main" title="Save and go back to the note"></button></div><div id="tools"></div><div id="colors"></div><div id="sizes"></div><div><button id="undo" title="Undo"></button><button id="redo" title="Redo"></button><button id="clear" title="Clear the page"></button></div><span class="gap"></span><div><button id="phone" class="soft" title="Write on your phone or iPad"></button></div></div>
+<div id="paper"><canvas id="base"></canvas><canvas id="live" aria-label="Paper to write on"></canvas><div id="say" role="status" hidden></div></div>
+<div id="over" class="over" hidden></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),mk=(tag,more={},...kids)=>{const e=Object.assign(document.createElement(tag),more);e.append(...kids);return e};
+const [token,id=""]=location.hash.slice(1).split(","),guest=!id,host=window.webkit?.messageHandlers?.pen,WIDE=1000,LONG=40000;
+const ICONS={back:"M19 12H5.500M11 6l-6 6 6 6",pen:"M4 20l1.200-4.800L16.500 3.900a1.800 1.800 0 0 1 2.600 0l1 1a1.800 1.800 0 0 1 0 2.600L8.800 18.800zM14.500 6l3.500 3.500",marker:"M9 14l-3 3v2h4l2-2M9 14l7.500-9.500 4 3.500L12 17zM4 21.500h16",eraser:"M8.500 19.500L3.700 14.700a1.500 1.500 0 0 1 0-2.100l8.400-8.400a1.500 1.500 0 0 1 2.100 0l5.600 5.600a1.500 1.500 0 0 1 0 2.100l-7.600 7.600zM8 8.500l7.500 7.500M8.500 19.500H20",
+ undo:"M8 4L4 8l4 4M4 8h10a6 6 0 0 1 0 12H9",redo:"M16 4l4 4-4 4M20 8H10a6 6 0 0 0 0 12h5",clear:"M4 6.500h16M9.500 6V4h5v2M6 6.500l1 13.500h10l1-13.500",phone:"M8 2.500h8a1.500 1.500 0 0 1 1.500 1.500v16a1.500 1.500 0 0 1-1.500 1.500H8A1.500 1.500 0 0 1 6.500 20V4A1.500 1.500 0 0 1 8 2.500M11 18.500h2"};
+const ico=n=>{const s=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS("http://www.w3.org/2000/svg","path");s.setAttribute("viewBox","0 0 24 24");s.setAttribute("class","i");p.setAttribute("d",ICONS[n]);s.append(p);return s};
+$("done").append(ico("back"),"Done");for(const n of ["undo","redo","clear"])$(n).append(ico(n));$("phone").append(ico("phone"),mk("span"));$("phone").hidden=guest;const label=on=>$("phone").querySelector("span").replaceChildren(...(on?["Connected"]:[mk("span",{className:"more",textContent:"Write on "}),"Phone or iPad"]));label(false);
+
+// ---- tools
+const KIT={pen:{name:"Pen",colors:{Black:"#1d1d1f",Blue:"#1f5fd0",Red:"#c0362c",Green:"#2c8a4b",Purple:"#7a3fc0"},sizes:[2.5,5,9]},marker:{name:"Highlighter",colors:{Yellow:"#ffd400",Green:"#5fd35f",Pink:"#ff6fa8",Blue:"#55b7ff",Orange:"#ff9a3c"},sizes:[18,30,46]},eraser:{name:"Eraser",colors:{},sizes:[]}};
+const mine={tool:"pen",pen:["#1d1d1f",5],marker:["#ffd400",30]};
+function tools(){const kind=mine.tool==="eraser"?mine.last||"pen":mine.last=mine.tool,t=KIT[kind],press=(b,on)=>{b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);b.setAttribute("aria-label",b.title);return b};
+ $("tools").replaceChildren(...Object.entries(KIT).map(([k,v])=>press(mk("button",{title:v.name,onclick:()=>{mine.tool=k;tools()}},ico(k)),k===mine.tool)));
+ $("colors").replaceChildren(...Object.entries(t.colors).map(([n,c])=>{const i=mk("i");i.style.background=c;return press(mk("button",{className:"dot",title:n,onclick:()=>{mine[kind][0]=c;tools()}},i),mine[kind][0]===c)}));
+ $("sizes").replaceChildren(...t.sizes.map((w,n)=>{const i=mk("i");i.style.width=i.style.height=[5,9,14][n]+"px";return press(mk("button",{className:"size",title:["Thin","Medium","Thick"][n],onclick:()=>{mine[kind][1]=w;tools()}},i),mine[kind][1]===w)}));
+ $("colors").style.visibility=$("sizes").style.visibility=mine.tool==="eraser"?"hidden":"";  // their place stays, so the paper does not jump
+ $("live").style.cursor=mine.tool==="eraser"?"cell":"crosshair"}
+
+// ---- the paper
+const strokes=new Map(),base=$("base").getContext("2d"),live=$("live").getContext("2d");let view={z:1,x:0,y:0},fit=1,W=0,H=0,now=null,frame=0,placed=false;
+const scale=()=>fit*view.z;
+function size(){const r=$("paper").getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;for(const c of [$("base"),$("live")]){c.width=Math.round(W*d);c.height=Math.round(H*d);c.style.width=W+"px";c.style.height=H+"px"}fit=Math.min(W,1100)/WIDE;hold();paint()}
+function hold(){view.z=Math.min(5,Math.max(1,view.z));const s=scale(),room=W-WIDE*s;view.x=room>=0?room/2:Math.min(0,Math.max(room,view.x));view.y=Math.min(0,Math.max(H-LONG*s,view.y))}
+function line(c,s){const p=s.p,n=p.length/3;c.strokeStyle=s.c;c.lineCap=c.lineJoin="round";c.globalAlpha=s.t==="marker"?.35:1;let x=p[0],y=p[1],last=0;if(n<2){c.lineWidth=s.t==="marker"?s.w:s.w*(.35+1.3*p[2]);c.beginPath();c.moveTo(x,y);c.lineTo(x+.1,y);c.stroke();c.globalAlpha=1;return}
+ for(let i=1;i<n;i++){const j=Math.min(i+1,n-1)*3,k=i*3,w=s.t==="marker"?s.w:Math.round(s.w*(.35+1.3*p[k+2])*2)/2||.5,tx=(p[k]+p[j])/2,ty=(p[k+1]+p[j+1])/2;if(w!==last){if(last)c.stroke();c.lineWidth=last=w;c.beginPath();c.moveTo(x,y)}c.quadraticCurveTo(p[k],p[k+1],tx,ty);x=tx;y=ty}c.stroke();c.globalAlpha=1}
+const reset=c=>{const d=devicePixelRatio||1,s=scale();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,c.canvas.width,c.canvas.height);c.setTransform(d*s,0,0,d*s,d*view.x,d*view.y)};
+function box(s){if(!s.box){let a=1e9,b=-1e9;for(let i=1;i<s.p.length;i+=3){a=Math.min(a,s.p[i]);b=Math.max(b,s.p[i])}Object.defineProperty(s,"box",{value:[a-s.w,b+s.w]})}return s.box}
+function paint(){frame||=requestAnimationFrame(()=>{frame=0;const s=scale(),top=-view.y/s,end=top+H/s;reset(base);base.fillStyle="#fff";base.fillRect(0,top,WIDE,end-top);base.fillStyle="#e4e8ef";for(let y=Math.max(1,Math.ceil(top/50))*50;y<end;y+=50)base.fillRect(0,y,WIDE,1.3);for(const x of strokes.values()){const b=box(x);if(b[1]>=top&&b[0]<=end)line(base,x)}ink()})}
+function ink(){reset(live);if(now)line(live,now)}
+// Wide enough to see what is already there when you come back to it
+function place(){if(placed||!strokes.size)return;placed=true;const top=Math.min(...[...strokes.values()].map(s=>box(s)[0]));view.y=-Math.max(0,top-40)*scale();hold()}
+
+// ---- hands: a pen, a mouse or a finger writes; two fingers move the paper. Once a pen is used, fingers only move it.
+const fingers=new Map();let penned=false,grip=null,rubbed=null;
+const at=e=>{const r=$("live").getBoundingClientRect(),s=scale();return[(e.clientX-r.left-view.x)/s,(e.clientY-r.top-view.y)/s]};
+const press=e=>e.pointerType==="pen"&&e.pressure>0?e.pressure:.5,name=()=>[...crypto.getRandomValues(new Uint8Array(6))].map(x=>x.toString(16).padStart(2,"0")).join("");
+function dot(e){const [x,y]=at(e),p=now.p,n=p.length;if(n&&Math.hypot(p[n-3]-x,p[n-2]-y)<1)return;p.push(+Math.min(WIDE,Math.max(0,x)).toFixed(1),+Math.min(LONG,Math.max(0,y)).toFixed(1),+press(e).toFixed(2))}
+function begin(e){const [c,w]=mine[mine.tool];now={k:name(),t:mine.tool,c,w,p:[]};dot(e);ink()}
+function finishLine(){const s=now;now=null;if(s?.p.length){strokes.set(s.k,s);line(base,s);act({add:[s],gone:[]})}ink()}
+function rub(e){const [x,y]=at(e),near=9/scale();for(const s of strokes.values()){const b=box(s);if(y<b[0]-near||y>b[1]+near)continue;const far=near+s.w/2;let hit=false;for(let i=0;i<s.p.length&&!hit;i+=3){const ax=s.p[i],ay=s.p[i+1],bx=s.p[i+3]??ax,by=s.p[i+4]??ay,l=(bx-ax)**2+(by-ay)**2,t=l?Math.max(0,Math.min(1,((x-ax)*(bx-ax)+(y-ay)*(by-ay))/l)):0;hit=Math.hypot(ax+t*(bx-ax)-x,ay+t*(by-ay)-y)<far}if(hit){strokes.delete(s.k);rubbed.push(s);paint()}}}
+const middle=()=>{const f=[...fingers.values()],n=f.length;return{x:f.reduce((a,p)=>a+p[0],0)/n,y:f.reduce((a,p)=>a+p[1],0)/n,d:n>1?Math.hypot(f[0][0]-f[1][0],f[0][1]-f[1][1]):0,n}};
+const L=$("live");
+L.onpointerdown=e=>{e.preventDefault();try{L.setPointerCapture(e.pointerId)}catch{}$("say").classList.contains("bad")||hush();
+ if(e.pointerType==="pen"&&!penned){penned=true;if(now&&fingers.size){now=null;ink()}}
+ if(e.pointerType==="touch"){const r=L.getBoundingClientRect();fingers.set(e.pointerId,[e.clientX-r.left,e.clientY-r.top]);if(penned||fingers.size>1){if(now&&now.hand!==undefined&&fingers.has(now.hand)){now=null;ink()}if(rubbed&&rubbed.hand!==undefined)endRub();grip=middle();return}}
+ else if(e.button===1||e.button===2)return;
+ if(now||rubbed)return;
+ if(mine.tool==="eraser"||e.buttons&32){rubbed=[];Object.defineProperty(rubbed,"by",{value:e.pointerId});if(e.pointerType==="touch")Object.defineProperty(rubbed,"hand",{value:e.pointerId});return rub(e)}
+ begin(e);Object.defineProperty(now,"by",{value:e.pointerId});if(e.pointerType==="touch")Object.defineProperty(now,"hand",{value:e.pointerId})};
+L.onpointermove=e=>{if(fingers.has(e.pointerId)){const r=L.getBoundingClientRect();fingers.set(e.pointerId,[e.clientX-r.left,e.clientY-r.top]);if(grip){const m=middle();if(m.n===grip.n){const old=scale();if(m.d&&grip.d)view.z=Math.min(5,Math.max(1,view.z*m.d/grip.d));const k=scale()/old;view.x=m.x-(grip.x-view.x)*k;view.y=m.y-(grip.y-view.y)*k;hold();paint()}grip=m;return}}
+ if(rubbed?.by===e.pointerId)return rub(e);if(now?.by!==e.pointerId)return;const all=e.getCoalescedEvents?.()||[];for(const x of all.length?all:[e])dot(x);
+ if(now.p.length>9000){const id=now.by,hand=now.hand;finishLine();begin(e);Object.defineProperty(now,"by",{value:id});if(hand!==undefined)Object.defineProperty(now,"hand",{value:hand})}ink()};
+function endRub(){const r=rubbed;rubbed=null;if(r?.length)act({add:[],gone:[...r]})}
+const up=e=>{fingers.delete(e.pointerId);if(grip)grip=fingers.size?middle():null;if(rubbed?.by===e.pointerId)endRub();if(now?.by===e.pointerId)finishLine()};L.onpointerup=up;L.onpointercancel=up;L.oncontextmenu=e=>e.preventDefault();
+document.addEventListener("touchmove",e=>{if(!e.target.closest?.(".over"))e.preventDefault()},{passive:false});
+$("paper").addEventListener("wheel",e=>{e.preventDefault();if(e.ctrlKey){const r=L.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,old=scale();view.z=Math.min(5,Math.max(1,view.z*Math.exp(-e.deltaY/150)));const k=scale()/old;view.x=x-(x-view.x)*k;view.y=y-(y-view.y)*k}else{const k=e.deltaMode?30:1;view.x-=e.deltaX*k;view.y-=e.deltaY*k}hold();paint()},{passive:false});
+
+// ---- undo
+const past=[],next=[];
+let told=-1;const reach=m=>host?host.postMessage(m):parent!==window&&parent.postMessage({pen:m},location.origin);
+const buttons=()=>{if(rev>=0&&told!==strokes.size)reach({id,count:told=strokes.size});$("undo").disabled=!past.length;$("redo").disabled=!next.length;$("clear").disabled=!strokes.size};
+function act(a){past.push(a);if(past.length>300)past.shift();next.length=0;tell(a.add,a.gone);buttons()}
+function turn(a){for(const s of a.gone)strokes.delete(s.k);for(const s of a.add)strokes.set(s.k,s);tell(a.add,a.gone);paint();buttons()}
+const undo=()=>{const a=past.pop();if(a){next.push(a);turn({add:a.gone,gone:a.add})}},redo=()=>{const a=next.pop();if(a){past.push(a);turn(a)}};
+$("undo").onclick=undo;$("redo").onclick=redo;$("clear").onclick=()=>{const all=[...strokes.values()];if(!all.length)return;strokes.clear();paint();act({add:[],gone:all});say("Cleared. Undo brings it back.")};
+addEventListener("keydown",e=>{const k=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&k==="z"){e.preventDefault();e.shiftKey?redo():undo()}else if(e.ctrlKey&&k==="y"){e.preventDefault();redo()}else if(k==="escape"&&!guest){e.preventDefault();$("over").hidden?finish():shutCard()}});
+
+// ---- kept on the computer after every line
+var rev=-1;let adds=new Map(),gones=new Set(),busy=null,timer=0,lost=false,ended=false,sharing=false,quiet=0;
+function tell(add,gone){for(const s of gone){if(!adds.delete(s.k)||busy)gones.add(s.k)}for(const s of add){gones.delete(s.k);adds.set(s.k,s)}sync()}
+const api=async pen=>{const r=await fetch("/api",{method:"POST",headers:{"X-Telenote-Token":token},body:JSON.stringify({pen:{...pen,id}})});if(!r.ok)throw Object.assign(new Error(r.status),{status:r.status});return r.json()};
+function say(words,bad=false){const s=$("say");s.textContent=words;s.hidden=false;s.classList.toggle("bad",bad);clearTimeout(quiet);if(!bad)quiet=setTimeout(hush,3500)}
+const hush=()=>{$("say").hidden=true;$("say").classList.remove("bad")};
+function sync(){return busy||=(async()=>{clearTimeout(timer);let ok=true;
+ do{const add=[],gone=[...gones];let big=0;for(const s of adds.values()){const n=s.p.length*7;if(add.length&&big+n>200000)break;big+=n;add.push(s)}
+  try{const r=await api({rev,add,gone});if(r.message)throw new Error(r.message);for(const s of add)if(adds.get(s.k)===s)adds.delete(s.k);for(const k of gone)if(!strokes.has(k))gones.delete(k);take(r);if(lost){lost=false;hush()}}
+  catch(e){ok=false;if(!lost||e.status){lost=true;say(guest&&e.status===403?"This page was closed on the computer. Open the drawing there and scan the new code.":guest?"Your computer does not answer. Your writing is still here. I keep trying…":"TopNote does not answer. Your writing is still here. I keep trying…",true)}}}while(ok&&(adds.size||gones.size));
+ busy=null;if(!ended)timer=setTimeout(sync,ok?(guest||sharing?700:5000):2000);return ok})()}
+function take(r){let new_=false;const had=strokes.size;if(r.all){for(const k of [...strokes.keys()])if(!adds.has(k)&&!r.all.some(s=>s.k===k)){strokes.delete(k);new_=true}}
+ for(const s of r.all||r.add||[])if(!strokes.has(s.k)&&!gones.has(s.k)&&!rubbed?.some(x=>x.k===s.k)){strokes.set(s.k,s);new_=true}for(const k of r.gone||[])if(!adds.has(k)&&strokes.delete(k))new_=true;
+ if(rev<0&&!had)place();rev=r.rev;if(new_)paint();buttons();
+ if(sharing&&r.guest!==undefined&&r.guest!==sharing.here){sharing.here=r.guest;label(r.guest);if(r.guest){$("over").hidden=true;say("Your phone or iPad is connected. What you write there appears here.")}}}
+async function finish(){if(now)finishLine();if(rubbed)endRub();if(busy)await busy;const ok=await sync();clearTimeout(timer);
+ if(guest)return ok&&card(mk("b",{textContent:"Saved on your computer"}),mk("p",{textContent:"You can close this page now."}),mk("div",{className:"foot"},mk("button",{className:"main",textContent:"Write more",onclick:shutCard})));
+ if(!ok)return;ended=true;clearTimeout(timer);if(sharing)await api({share:false}).catch(()=>{});reach({done:id,count:strokes.size})}
+$("done").onclick=finish;addEventListener("message",e=>{if(e.origin===location.origin&&e.data==="finish")finish()});
+
+// ---- your phone or iPad
+function card(...kids){$("over").replaceChildren(mk("div",{className:"card"},...kids));$("over").hidden=false;$("over").querySelector("button")?.focus()}
+const shutCard=()=>{$("over").hidden=true};
+$("phone").onclick=async()=>{let r;if(!sharing){r=await api({share:true}).catch(()=>({problem:"TopNote does not answer. Try again."}));if(r.problem||!r.url)return card(mk("b",{textContent:"No Wi-Fi found"}),mk("p",{textContent:r.problem||r.message||"Try again."}),mk("div",{className:"foot"},mk("button",{className:"soft",textContent:"Go back",onclick:shutCard})));sharing={...r,here:false}}r=sharing;
+ const steps=mk("ol",{},mk("li",{textContent:"Put your phone or iPad on the same Wi-Fi as this computer."}),mk("li",{textContent:"Point its camera at this code, then tap the link."}),mk("li",{textContent:"Write there. It appears here by itself."}));
+ card(mk("b",{textContent:"Write on your phone or iPad"}),mk("img",{src:"data:image/svg+xml,"+encodeURIComponent(r.qr),alt:"Code to scan with your camera"}),steps,mk("p",{},"No camera? Type this in its browser: ",mk("code",{textContent:r.url})),mk("p",{textContent:"It does not open? If this computer asks to allow TopNote or Python on your network, choose Allow. Turn off any VPN. Use it on your own Wi-Fi, not in a café: the code opens only this drawing, and stops when you press Done."}),
+  mk("div",{className:"foot"},mk("button",{className:"soft",textContent:"Go back",onclick:shutCard}),mk("button",{className:"soft",textContent:"Stop sharing",onclick:async()=>{sharing=false;label(false);shutCard();await api({share:false}).catch(()=>{});say("Your phone can no longer open this drawing.")}})));clearTimeout(timer);sync()};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!ended)sync()});
+new ResizeObserver(size).observe($("paper"));tools();buttons();size();sync();
+if(guest&&!token)say("Scan the code on your computer to start.",true);
+</script></html>

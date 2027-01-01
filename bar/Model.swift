@@ -32,10 +32,11 @@ let draftCommands = [
     Command(name: "/find", detail: "Search inside your notes", symbol: "magnifyingglass", needsWords: true),
     Command(name: "/pdf", detail: "Make a PDF, found by its words", symbol: "doc.richtext", needsWords: true),
     Command(name: "/folders", detail: "List your notes by folder", symbol: "folder"),
+    Command(name: "/draw", detail: "Write or draw with a pen, also from a phone or iPad", symbol: "scribble.variable"),
     Command(name: "/pipeline", detail: "Draw a pipeline, or let the AI draw it", symbol: "flowchart"),
     Command(name: "/cancel", detail: "Throw this rough note away", symbol: "trash"),
     Command(name: "/help", detail: "All commands and shortcuts", symbol: "questionmark.circle")]
-let noteCommands = draftCommands.filter { ["/account", "/find", "/folders", "/pipeline", "/help"].contains($0.name) }
+let noteCommands = draftCommands.filter { ["/account", "/find", "/folders", "/draw", "/pipeline", "/help"].contains($0.name) }
     + [Command(name: "/pdf", detail: "Make a PDF of this note", symbol: "doc.richtext")]
 
 enum Tab: String, CaseIterable {
@@ -99,7 +100,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     @Published private(set) var ahead: [Place] = []
     private var at: Place?, going: (to: Place, until: Date)?
     var place: Place { Place(page: gallery ? "gallery" : settings ? "settings" : help ? "help" : "note", key: current, tab: tab, list: tab == .youtube ? player.list : nil) }
-    var canGoBack: Bool { working == nil && (!trail.isEmpty || settings || help) }
+    var canGoBack: Bool { working == nil && (!trail.isEmpty || settings || help || ink != nil) }
     func track() {  // called after every change
         guard open, page.isEditable, working == nil, renaming == nil else { return }
         let now = place
@@ -114,6 +115,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     func goBack() {
         guard working == nil else { return }
         if finding { return endFind() }
+        if ink != nil { return endInk() }
         if message != nil { message = nil; return focusPage() }
         if player.big { return watch(false) }
         if let to = next(&trail) { if let at { ahead.append(at) }; go(to) } else if help { help = false; focusPage() } else if settings { showSettings(false) }
@@ -216,7 +218,10 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         page.lost = { [weak self] in self?.lost($0, $1) }
         page.layoutManager?.delegate = page  // the drawings need this text engine; changing to it later leaves the page blank for a moment
         Layout.note = { [weak self] in self?.current ?? "" }
-        page.openDrawing = { [unowned self] in draw($0) }
+        page.openDrawing = { [unowned self] range in
+            if let id = Ink.id((page.string as NSString).substring(with: range)) { openInk(id) } else { draw(range) }
+        }
+        page.needInk = { [unowned self] in seeInk($0) }
         page.deleteDrawing = { [unowned self] in deleteDrawing($0) }
         page.leaveDrawing = { [unowned self] in
             if sketch?.thinking != nil { status = "The AI is drawing. Wait a moment, or press Stop."; return false }
@@ -251,7 +256,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     // The first words of the rough note for the list. A drawing has no words to show.
     var draftStart: String? {
         let lines = draft.components(separatedBy: "\n"), drawn = Pipeline.find(lines)
-        return lines.indices.first { i in !lines[i].isEmpty && !drawn.contains { $0.contains(i) } }.map { lines[$0] } ?? (drawn.isEmpty ? nil : "Pipeline")
+        return lines.indices.first { i in !lines[i].isEmpty && !drawn.contains { $0.contains(i) } }.map { Ink.named(lines[$0], "Handwriting") } ?? (drawn.isEmpty ? nil : "Pipeline")
     }
     var draftLines: Int { draft.split(separator: "\n").count }
 
@@ -327,7 +332,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     }
 
     func focusPage() {
-        guard renaming == nil, sketch == nil, !finding, !welcoming else { return }  // you are typing a name
+        guard renaming == nil, sketch == nil, ink == nil, !finding, !welcoming else { return }  // you are typing a name
         page.window?.makeFirstResponder(settings || player.big ? nil : page)
     }
 
@@ -696,6 +701,30 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     // MARK: pipelines
 
     @Published private(set) var sketch: Sketch?
+    @Published private(set) var ink: Ink?  // the paper you are writing on
+    var leaving: [Ink] = []  // papers that still keep their last line
+    func show(_ paper: Ink?) { ink = paper }
+    func makeInk(_ id: String, _ fresh: Bool) -> Ink { Ink(id: id, fresh: fresh, base: base, token: token, zoom: zoom) }
+    func seeInk(_ id: String) {
+        call(["pen": ["id": id, "image": true] as [String: Any]]) { [weak self] reply in
+            guard let self, let svg = reply?["svg"] as? String else { return }
+            page.inks[id] = NSImage(data: Data(svg.utf8)).map { Model.still($0) } ?? NSImage()
+            page.restyle()
+        }
+    }
+    private static func still(_ picture: NSImage) -> NSImage {  // as dots, so a full page of writing is quick to show
+        let size = picture.size, scale: CGFloat = size.height > 6000 ? 1 : 2
+        guard size.width > 0, let dots = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
+                                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return picture }
+        dots.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: dots)
+        picture.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        let out = NSImage(size: size)
+        out.addRepresentation(dots)
+        return out
+    }
     @Published private(set) var removed: (text: String, layout: Layout?)?  // the last drawing that left the rough note, to bring it back
 
     func lost(_ text: String, _ layout: Layout?) {
@@ -860,6 +889,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     }
 
     func endSketch() {
+        endInk()
         guard let done = sketch else { return }
         done.stopPull()
         done.thinking = nil
@@ -1148,6 +1178,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         case "/cancel": askToThrowAway()
         case "/help": help = true
         case "/show": write()
+        case "/draw": startInk()
         case "/pipeline":
             draw()
             if !words.isEmpty, let sketch, sketch.fresh { sketch.want = words; askForDrawing() }
@@ -1219,6 +1250,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     func escape() {
         if finding { if query.isEmpty { endFind() } else { query = "" } }
         else if !slash.isEmpty { slash = [] }
+        else if ink != nil { endInk() }
         else if let sketch, sketch.pull != nil { sketch.stopPull() }
         else if let sketch, sketch.thinking != nil { sketch.thinking = nil }
         else if let sketch, sketch.asks, !sketch.fresh { sketch.asks = false; page.window?.makeFirstResponder(nil) }

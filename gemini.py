@@ -19,6 +19,8 @@ Rules:
 - Lines of the draft that already have " -> " are a drawing. Keep every one of them exactly as written, together under Flow.
 - Keep every marker such as [PASSNOTE:1] or [ACCOUNT:2] exactly as written. A marker means that
   login is already stored, so do not list it in passwords_needed. Never write a password yourself.
+- A marker such as [pen:0a1b2c3d4e] is a drawing made by hand that you cannot see. Keep each one exactly as written,
+  alone on its own line, next to the text it was beside. Do not describe it.
 - topic is a short folder name. Reuse one of the existing folders when it fits.
 - passwords_needed: when the draft says a password or other login is needed but gives no marker for it,
   put a short label for each one (for example "admin server"). Otherwise an empty list."""

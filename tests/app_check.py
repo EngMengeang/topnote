@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -163,6 +164,16 @@ page.enter()
 check("and it is saved as text", until(lambda: js("return /Order\\s*->\\s*Pay/.test(text())"), 8))
 shoot("app-pipeline-drawn.png")
 js("close(); 0")
+js("startInk(); 0")
+paper = "S.ink?.frame.contentDocument"
+check("the pen button opens a paper", until(lambda: js(f"return {paper}?.getElementById('tools')?.children.length === 3"), 10))
+time.sleep(1)
+js(f"const d = {paper}, l = d.getElementById('live'), e = (t, x) => l.dispatchEvent(new PointerEvent(t, {{pointerId: 1, pointerType: 'pen', pressure: .2 + x / 500, clientX: x, clientY: 250 + x / 5, buttons: 1, bubbles: true}})); e('pointerdown', 80); for (let x = 90; x < 380; x += 10) e('pointermove', x); e('pointerup', 380); 0")
+check("a pen writes", until(lambda: js("return S.ink?.count === 1"), 8))
+shoot("app-pen")
+js(f"{paper}.getElementById('done').click(); 0")
+check("and it is in the note", until(lambda: js("return !S.ink && document.querySelector('.hand img')?.naturalWidth > 0"), 10))
+shoot("app-pen-note")
 
 
 def hotkey():
@@ -190,6 +201,15 @@ user.PostMessageW(user.FindWindowW("#32770", title), 0x111, 1, 0)
 check("and gives the folder", until(lambda: js("return window.got"), 15) and Path(js("return window.got").get("chosen") or "x").is_dir())
 print("   ", js("return window.got"))
 
+js("window.got = null; api({pen: {share: true, id: '0123456789'}}).then(r => window.got = r); 0")
+until(lambda: js("return window.got"), 10)
+door = js("return window.got") or {}
+try:
+    with urllib.request.urlopen(door["url"].split("#")[0], timeout=10) as r:
+        check("the address for the phone answers", b"Paper to write on" in r.read())
+except (OSError, KeyError) as e:
+    check(f"the address for the phone answers ({type(e).__name__} {door.get('problem')})", False)
+js("api({pen: {share: false}}); 0")
 js("S.parts.filter(p => p.d).forEach(remove); 0")
 time.sleep(1)
 js("const a = S.parts[0].area; a.value = 'last words ខ្មែរ'; a.oninput(); 0")

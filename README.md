@@ -78,8 +78,9 @@ On Windows and Linux, TopNote opens in its own window.
 2. **Organize.** Click **Organize** (Command+Return, or Ctrl+Enter). Your note gets a title and a folder.
 3. **Read and change it.** Click a note on the left to open it. Click its title to rename it.
 4. **Make PDF.** Click **Make PDF** when the note is ready.
-5. **Draw.** Click the draw button at the top, or type `/pipeline how an online order works` and the AI draws it. Drag a box to move it, double-click to rename it, and click the green **+** for an arrow.
-6. **Delete.** Point at a note or a folder, click **•••**, then **Delete**. It asks twice, then moves it to the Trash (the Recycle Bin on Windows), so you can still put it back.
+5. **Write with a pen.** Click the pen button at the top, or type `/draw`. Use a mouse, a pen or your finger. To use your phone or iPad, click **Phone or iPad** and scan the code with its camera.
+6. **Draw a pipeline.** Click the draw button at the top, or type `/pipeline how an online order works` and the AI draws it. Drag a box to move it, double-click to rename it, and click the green **+** for an arrow.
+7. **Delete.** Point at a note or a folder, click **•••**, then **Delete**. It asks twice, then moves it to the Trash (the Recycle Bin on Windows), so you can still put it back.
 
 Useful commands, typed at the start of a line:
 
@@ -88,6 +89,7 @@ Useful commands, typed at the start of a line:
 | `/account Kaggle: email password` | Keeps a login in a separate file. The AI never sees it. |
 | `/private Work: text` | Saves the note exactly as you wrote it, without the AI |
 | `/find budget` | Searches your notes |
+| `/draw` | Opens a paper to write or draw on by hand |
 | `/pipeline how an online order works` | The AI draws it. Without words, you draw it yourself |
 
 Everything else is in the [full guide](docs/GUIDE.md).
@@ -106,6 +108,8 @@ Your notes are kept in another folder, so they are safe. Settings shows your ver
 
 - Notes are ordinary text files on your computer, in `Documents/TopNote`. You can choose another folder in Settings.
 - When you use the AI, the text of that note or question is sent to Google. Notes saved with `/private` and password files are not.
+- What you write by hand stays on your computer. The AI cannot see it or read it.
+- **Phone or iPad** works over your own Wi-Fi, without encryption. The code opens only that one drawing, and stops working when you press **Done**. Do not use it on public Wi-Fi.
 - TopNote also looks for passwords in ordinary text and hides them, but it can miss one. Use `/account` for logins.
 - Password files are plain text on your computer, not encrypted. A note's PDF shows its logins unless you turn that off in Settings.
 - **Never share your `chrome-profile` folder.** It holds your Google login.
@@ -117,6 +121,7 @@ Your notes are kept in another folder, so they are safe. Settings shows your ver
 | Google asks if you are human | Tick the box in the Chrome window. TopNote goes on by itself. |
 | "Close the other TopNote window first" | It is already running. Close it, then start again. |
 | The Mac does not open TopNote | System Settings, Privacy & Security, **Open Anyway** |
+| The code does not open on your phone | Use the same Wi-Fi for both, turn off any VPN, and choose **Allow** if the computer asks about the network |
 | Google blocks the AI often | Use your own [Gemini API key](https://aistudio.google.com/apikey): make a file called `.env` in the `topnote` folder with the line `GEMINI_API_KEY=your key`. For the Mac app, put it in `~/Library/Application Support/TopNote`; for the Windows app, in `%LOCALAPPDATA%\TopNote\Data` |
 
 The AI normally works through Google's own website in Chrome, so it can stop working when Google changes that page.

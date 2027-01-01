@@ -57,6 +57,7 @@ def problem(text, app):
 
 def closing(app):
     login.stop()
+    app.pens.shut()
     with app.lock:  # your last words are saved first
         pass
     chrome_engine.close_leftover()  # if you quit while a note was being organized
@@ -81,6 +82,7 @@ def main():
     token = os.environ.pop("TELENOTE_TOKEN", "") if inside else ""  # the app chose it
     token = token or secrets.token_urlsafe(32)  # only the bar gets this
     address = server.start_in_background(app, token)
+    threading.Thread(target=app.tidy, daemon=True).start()
     if inside:
         if not address:
             problem("TopNote is already open. Close the other TopNote window first, then start again.", True)

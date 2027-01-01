@@ -9,6 +9,7 @@ final class Panel: NSPanel {
     var shortcut: (String, Bool) -> Bool = { _, _ in false }
     var escape: () -> Bool = { false }
     var covered: () -> Bool = { false }  // the Welcome page lies over your note
+    var ink: () -> Ink? = { nil }  // the paper you are writing on
     var drawing: () -> Sketch? = { nil }  // the pipeline you are drawing, when you are not typing a name
     override var canBecomeKey: Bool { true }
     override func sendEvent(_ event: NSEvent) {  // Esc also works while the page is locked
@@ -36,6 +37,7 @@ final class Panel: NSPanel {
         case "c": return edit(#selector(NSText.copy(_:)))
         case "x": return edit(#selector(NSText.cut(_:)))
         case "a": return edit(#selector(NSText.selectAll(_:)))
+        case "z" where ink() != nil: ink()?.run(shift ? "redo()" : "undo()"); return true
         case "z" where drawing() != nil: if shift { drawing()?.redo() } else { drawing()?.undo() }; return true
         case "z": return edit(Selector((shift ? "redo:" : "undo:")))
         case "f" where event.modifierFlags.contains(.control): return shortcut("full", shift)
@@ -103,11 +105,12 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if model.login != "open" && model.login != "checking" { model.leaveWelcome() }
                 return true
             }
-            guard model.open && (model.working != nil || model.settings || model.finding || (model.sketch != nil && model.sketch?.naming == nil)) else { return false }
+            guard model.open && (model.working != nil || model.settings || model.finding || model.ink != nil || (model.sketch != nil && model.sketch?.naming == nil)) else { return false }
             model.escape()
             return true
         }
         panel.covered = { [unowned self] in model.open && model.welcoming }
+        panel.ink = { [unowned self] in model.ink }
         panel.drawing = { [unowned self] in model.welcoming || panel.firstResponder is NSText || model.sketch?.naming != nil || model.sketch?.thinking != nil ? nil : model.sketch }
         panel.shortcut = { [unowned self] key, _ in shortcut(key) }
         let host = Host(rootView: Root(model: model, toggle: { [unowned self] in toggle() }, moved: { [unowned self] in remember() }))

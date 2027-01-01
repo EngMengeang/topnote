@@ -1,3 +1,4 @@
+import shutil
 import json
 import sys
 import os
@@ -8,12 +9,17 @@ import unittest
 import urllib.error
 from contextlib import contextmanager
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import chrome_engine
 import youtube
+import chat
+import pen
+import pipeline
+import qr
 import gemini
 import move
 import net
@@ -840,6 +846,129 @@ class Version(unittest.TestCase):
         windows = Path(settings.__file__).resolve().parent / "windows"
         self.assertIn(f"AppVersion={settings.VERSION}\n", (windows / "setup.iss").read_text(encoding="utf-8"))
         self.assertIn(f'AssemblyVersion("{settings.VERSION}.0.0")', (windows / "TopNote.cs").read_text(encoding="utf-8"))
+
+
+STROKE = {"k": "a1", "t": "pen", "c": "#1d1d1f", "w": 5, "p": [10, 20, .5, 60, 80, .9, 90, 40, .2]}
+
+
+class Handwriting(Base):
+    def pen(self, **wanted):
+        return self.app.request({"pen": wanted})
+
+    def write(self, *strokes):
+        name = self.pen(new=True)["id"]
+        self.pen(id=name, rev=-1, add=list(strokes or [STROKE]), gone=[])
+        return name
+
+    def test_lines_are_kept_and_shown(self):
+        name = self.write()
+        self.app.pens = pen.Pens(lambda: self.store.root / "Pen")  # TopNote was started again
+        self.assertEqual(self.pen(id=name, rev=-1, add=[], gone=[])["all"][0]["p"][:3], [10, 20, .5])
+        picture = self.pen(id=name, image=True)["svg"]
+        self.assertIn("#1d1d1f", picture)
+        self.assertNotIn("metadata", picture)
+
+    def test_only_lines_are_taken(self):
+        bad = [{**STROKE, "c": '"/><script>'}, {**STROKE, "t": "x"}, {**STROKE, "p": [1, 2]}, {**STROKE, "p": ["a", 1, 1]}, {**STROKE, "p": [float("nan"), 1, 1]},
+               {**STROKE, "k": "../x"}, {}, 7, None, {**STROKE, "w": None}]
+        name = self.write(*bad)
+        self.assertEqual(self.pen(id=name, rev=-1, add=[], gone=[])["all"], [])
+        for wrong in ("../../x", "", "0123456789.", "ABCDEF0123"):
+            with self.assertRaises(ValueError):
+                self.pen(id=wrong, rev=-1, add=[STROKE], gone=[])
+
+    def test_two_screens_see_the_same(self):
+        name = self.write()
+        rev = self.pen(id=name, rev=-1, add=[], gone=[])["rev"]
+        self.pen(id=name, rev=rev, add=[{**STROKE, "k": "b2"}], gone=["a1"])
+        late = self.pen(id=name, rev=rev, add=[], gone=[])
+        self.assertEqual(([s["k"] for s in late["add"]], late["gone"]), (["b2"], ["a1"]))
+        self.assertEqual(self.pen(id=name, rev=late["rev"], add=[], gone=[]), {"rev": late["rev"], "add": [], "gone": [], "guest": False})
+
+    def test_organize_keeps_it_in_its_place(self):
+        a, b = self.write(), self.write()
+        self.app.request({"page": f"plan\n[pen:{a}]\nlater\n[pen:{b}]"})
+        note = self.end(answer("Work", "Plan", f"Summary\n- plan [pen:{a}]\n- later"))["message"]
+        self.assertIn(f"\n[pen:{a}]\n", note)
+        self.assertEqual((note.count(a), note.count(b)), (1, 1))  # the AI lost the second one
+        self.assertNotIn("#1d1d1f", "".join(self.seen))
+
+    def test_only_handwriting_needs_no_ai(self):
+        name = self.write()
+        self.app.request({"page": f"[pen:{name}]"})
+        with mock.patch.object(gemini, "organize", side_effect=AssertionError("asked the AI")):
+            self.assertIn(name, self.send("/end")["message"])
+        self.assertEqual(self.notes()[0].parts[-3], "Handwriting")
+        self.assertEqual(self.store.read_draft(), "")
+
+    def test_it_is_in_the_pdf_and_never_in_the_chat(self):
+        name = self.write()
+        note = {"title": "T", "topic": "W", "when": datetime.now(), "body": f"Hello\n\n[pen:{name}]\nmore"}
+        page = pdf.build_html(note, "#123456", ink=self.app.pens.svg)
+        self.assertEqual((page.count('class="hand"'), page.count("[pen:")), (1, 0))
+        self.assertIn('stroke="#1d1d1f"', page)
+        self.assertNotIn("pen:", chat.safe(note["body"]))
+        self.assertEqual([list(p)[0] for p in pipeline.parts(note["body"], {}, "")], ["text", "pen", "text"])
+
+    def test_deleted_with_its_note(self):
+        a, b = self.write(), self.write()
+        self.app.request({"page": f"one\n[pen:{a}]"})
+        self.end(answer("Work", "One", f"one\n[pen:{a}]"))
+        self.app.request({"page": f"two\n[pen:{b}]"})
+        key = self.app.note_key(self.notes()[0].relative_to(self.store.notes).as_posix())
+        gone = []
+        with mock.patch.object(trash, "put", lambda files: [(gone.append(Path(f).name), shutil.rmtree(f) if Path(f).is_dir() else Path(f).unlink()) for f in files]):
+            self.app.request({"delete": key})
+            self.assertIn(f"{a}.svg", gone)
+            self.assertNotIn(f"{b}.svg", gone)
+            self.send("/cancel")
+        self.assertIn(f"{b}.svg", gone)
+
+    def test_old_ones_nobody_uses_go_to_the_trash(self):
+        used, left, new = self.write(), self.write(), self.write()
+        self.app.request({"page": f"[pen:{used}]"})
+        for name in (used, left):
+            os.utime(self.store.root / "Pen" / f"{name}.svg", (1, 1))
+        gone = []
+        with mock.patch.object(trash, "put", gone.extend):
+            self.app.tidy()
+        self.assertEqual([f.stem for f in gone], [left])
+
+    def test_the_phone_reaches_one_drawing_only(self):
+        name, other = self.write(), self.write({**STROKE, "k": "secret"})
+        with mock.patch.object(pen, "address", lambda: "127.0.0.1"):
+            shared = self.pen(id=name, share=True)
+        self.addCleanup(self.app.pens.shut)
+        self.assertIn("<svg", shared["qr"])
+        address, code = shared["url"].split("/#")
+
+        def ask(body, token=code, path="/api", **headers):
+            try:
+                request = urllib.request.Request(address + path, json.dumps(body).encode(), {"X-Telenote-Token": token, **headers})
+                with urllib.request.urlopen(request, timeout=5) as r:
+                    return json.load(r)
+            except urllib.error.HTTPError as e:
+                return e.code
+        self.assertEqual([s["k"] for s in ask({"pen": {"id": other, "rev": -1}})["all"]], ["a1"])  # it cannot choose another
+        ask({"pen": {"rev": -1, "add": [{**STROKE, "k": "phone"}]}})
+        seen = self.pen(id=name, rev=-1, add=[], gone=[])
+        self.assertEqual(([s["k"] for s in seen["all"]], seen["guest"]), (["a1", "phone"], True))
+        self.assertEqual(ask({"pen": {"share": True, "image": True, "new": True, "rev": seen["rev"]}}), {"rev": seen["rev"], "add": [], "gone": []})
+        for answer_ in (ask({"pen": {}}, "wrong"), ask({"pen": {}}, Origin="http://evil.example"), ask({"pen": {}}, Host="evil.example"), ask({"pen": {}}, path="/other")):
+            self.assertEqual(answer_, 403)
+        self.assertEqual(ask({"text": ""}), 400)
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(address + "/index.html", timeout=5)
+        self.pen(id=name, share=False)
+        with self.assertRaises(OSError):
+            urllib.request.urlopen(address + "/", timeout=2)
+
+    def test_the_code_to_scan(self):
+        grid = qr.grid("http://192.168.1.5:8766/#AbCdEfGhIjKlMnOpQrStUv")
+        self.assertEqual((len(grid), {len(r) for r in grid}), (33, {33}))
+        self.assertEqual("".join("#" if x else "." for x in grid[0][:9]), "#######.." if not grid[0][8] else "#######.#")
+        with self.assertRaises(ValueError):
+            qr.grid("x" * 63)
 
 
 class SigningIn(unittest.TestCase):

@@ -3,6 +3,7 @@ import re
 from collections import Counter
 from datetime import datetime
 
+import pen
 import secrets_guard
 
 INSTRUCTION = """You are the assistant inside TopNote, a personal note app. Answer the user's last question.
@@ -26,6 +27,7 @@ was we were what when where which who why will with would you your""".split())
 def safe(text):
     """The text as the AI may see it: no passwords, no logins, and not where they are kept."""
     text = _ACCOUNT.sub("[login kept on this Mac]", _PLACE.sub("[login kept on this Mac]", text))
+    text = pen.MARK.sub("", text)  # handwriting stays on this computer
     return secrets_guard.redact(_MARKER.sub("[hidden]", text), lambda: "[hidden]")[0].strip()
 
 

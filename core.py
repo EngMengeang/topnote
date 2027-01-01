@@ -18,6 +18,7 @@ import net
 import ontop
 import notes as library
 import pdf
+import pen
 import picker
 import pipeline
 import rename
@@ -40,7 +41,8 @@ HELP = """Type your notes as they come, in Khmer or English. Messy is fine.
 /pdf words - make a PDF
 /find words - search your notes
 /folders - list your folders
-/pipeline what to draw - a drawing, made by the AI if you say what"""
+/pipeline what to draw - a drawing, made by the AI if you say what
+/draw - write or draw by hand, also from your phone or iPad"""
 
 
 class Reply:
@@ -61,6 +63,7 @@ class App:
         self.lock = threading.Lock()  # one command at a time
         self.into = self.title = ""
         self.redrawn = False  # the drawings belong to other notes now
+        self.pens = pen.Pens(lambda: self.store.root / "Pen")
         self.searches = {}  # note text: what to search for
         self.ai = threading.Lock()  # one question to the AI at a time
         self.stopping = threading.Event()  # you pressed Stop
@@ -81,6 +84,8 @@ class App:
             if data["youtube"].get("do") == "note":
                 return self.suggest(str(data["youtube"].get("note", "")))
             return youtube.request(data["youtube"])
+        if "pen" in data:  # a line written by hand; not under the lock, so writing never waits
+            return self.pens.request(data["pen"])
         if "parts" in data:  # the window asks what is text and what is a drawing
             return {"parts": pipeline.parts(str(data["parts"])[:400_000], {} if data.get("neat") else self.store.read_drawings(), str(data.get("open") or ""))}
         if data.get("choose") == "folder":  # not under the lock: it waits for you
@@ -358,11 +363,13 @@ class App:
             shown = ACCOUNT_MARKER.sub("[account saved]", MARKER.sub("[password hidden]", self.store.read_draft()))
             reply.say(shown or "Your draft is empty.")
         elif command == "/cancel":
+            written = pen.MARK.findall(self.store.read_draft())
             kept = self.store.pending() and self.store.file_pending(*self.store.new_folder("Unsorted", "cancelled"))
             self.store.clear_draft()
             self.store.move_drawings({"": None})
             self.store.removed.unlink(missing_ok=True)
             self.redrawn = True
+            self.pens.drop(written, self.all_text())
             reply.say("Draft deleted." + (" Your accounts are kept in unsorted_pass." if kept else ""))
         elif command == "/private":
             self.private(reply, rest)
@@ -419,17 +426,29 @@ class App:
         except rename.RenameError as e:
             reply.say(str(e))
             return {}
+        self.pens.drop(pen.MARK.findall(note["body"]), self.all_text())
         return {"deleted": key}
 
     def delete_folder(self, reply, topic):
         """The bar has asked twice before this."""
-        keys = [self.note_key(n["id"]) for n in library.load_notes(self.store.root) if n["topic"] == topic]
+        inside = [n for n in library.load_notes(self.store.root) if n["topic"] == topic]
+        keys = [self.note_key(n["id"]) for n in inside]
         try:
             rename.delete_folder(self.store, topic)
         except rename.RenameError as e:
             reply.say(str(e))
             return {}
+        self.pens.drop([x for n in inside for x in pen.MARK.findall(n["body"])], self.all_text())
         return {"deleted": keys}
+
+    def tidy(self):
+        """Handwriting you took out of your notes more than a week ago goes to the Trash."""
+        body = self.all_text()
+        if body.strip():
+            self.pens.tidy(body)
+
+    def all_text(self):
+        return "\n".join([self.store.read_draft(), *(n["body"] for n in library.load_notes(self.store.root))])
 
     def find_note(self, key):
         return next((n for n in library.load_notes(self.store.root) if self.note_key(n["id"]) == key), None)
@@ -542,6 +561,7 @@ class App:
     def outdated(self, made, note):
         """The note, its logins or the login setting changed after this PDF was made."""
         changed = max(f.stat().st_mtime for f in [self.store.notes / note["id"], *self.pass_files(note)])
+        changed = max(changed, self.pens.changed(note["body"]))
         data, drawn = made.read_bytes(), self.drawing_mark(note)
         if (drawn not in data[-300:]) if drawn else b"%telenote-drawing" in data[-300:]:
             return True
@@ -559,7 +579,7 @@ class App:
             reply.choices.append({"label": "Open the PDF", "path": str(versions[number])})
             return
         try:
-            data = pdf.make_pdf(note, library.color(note["topic"]), logins, self.store.read_drawings(), self.note_key(note["id"]))
+            data = pdf.make_pdf(note, library.color(note["topic"]), logins, self.store.read_drawings(), self.note_key(note["id"]), self.pens.svg)
         except Exception as e:
             print(f"PDF failed: {type(e).__name__}: {e}")
             reply.say("I could not make the PDF. Check that Chrome is installed.")
@@ -655,6 +675,9 @@ class App:
         if not draft:
             reply.say("Nothing to organize yet. Type your notes first.")
             return
+        written = pen.MARK.findall(draft)
+        if written and not re.sub(r"(?m)^\[[\d :-]+\]", "", pen.MARK.sub("", draft)).strip():  # nothing for the AI to read
+            return self.file(reply, {"topic": "Handwriting", "title": f"Handwriting {datetime.now():%d %b %Y, %H.%M}", "body": pen.settle("", written)}, draft)
         self.stopping.clear()
         if not self.ai.acquire(timeout=1):
             reply.say("The AI is still answering in Chat, so I kept your draft. Try again in a moment.")
@@ -679,6 +702,10 @@ class App:
             return
         finally:
             self.ai.release()
+        self.file(reply, {**note, "body": pen.settle(str(note["body"]), written)}, draft)
+
+    def file(self, reply, note, draft):
+        """The finished note gets its folder, and the draft goes."""
         topic = self.into if self.into in self.store.topics() else self.store.topic_folder(note.get("topic"))
         title = safe_name(secrets_guard.redact(self.title, lambda: "")[0], "") or note.get("title")
         labels = [str(x) for x in note.get("passwords_needed") or []]

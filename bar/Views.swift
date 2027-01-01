@@ -392,6 +392,7 @@ struct Writing: View {
                 .overlay(alignment: .topLeading) { if model.empty && model.current == nil { hint } }
                 .overlay(alignment: .topLeading) { if !model.slash.isEmpty { menu } }
                 .overlay { ZStack { if model.working != nil { waiting.transition(.opacity) } }.animation(.smooth(duration: 0.2), value: model.working != nil) }
+                .overlay { ZStack { if let ink = model.ink { InkPaper(ink: ink).id(ink.id).transition(.opacity) } }.animation(.smooth(duration: 0.18), value: model.ink != nil) }
                 .overlay { BigVideo(model: model, player: model.player) }
                 .overlay { ZStack { if model.help { Help(model: model).transition(.rise(10)) } }.animation(.smooth(duration: 0.24), value: model.help) }
                 .overlay { ZStack { if model.settings { SettingsPage(model: model, style: model.style).transition(.rise(10)) } }.animation(.smooth(duration: 0.24), value: model.settings) }
@@ -430,6 +431,7 @@ struct Writing: View {
             } else { place.padding(.leading, 4 * z) }
             Spacer(minLength: 8 * z)
             if !model.settings {
+                Tool(symbol: "scribble.variable", name: "Write or draw with a pen", z: z) { model.startInk() }.disabled(model.working != nil || model.ink != nil)
                 Tool(symbol: "flowchart", name: "Draw a pipeline", z: z) { model.draw() }.disabled(model.working != nil || model.sketch != nil)
                 Tool(symbol: "play.rectangle", name: "Find videos about this note", z: z) { model.suggest() }
                     .disabled(model.working != nil || model.empty).opacity(model.empty ? 0.4 : 1)
@@ -458,7 +460,7 @@ struct Writing: View {
             Divider()
             if let note = model.note { NoteMenu(model: model, note: note, rename: { model.renameTitle() }, delete: false) }
             else { Button { model.renameTitle() } label: { Label("Rename", systemImage: "pencil") } }
-            Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.page.string, forType: .string); model.status = "Copied" } label: { Label("Copy the text", systemImage: "doc.on.doc") }
+            Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Ink.named(model.page.string, ""), forType: .string); model.status = "Copied" } label: { Label("Copy the text", systemImage: "doc.on.doc") }
             Divider()
             if let note = model.note {
                 Button { model.makePDF() } label: { Label(note.hasPDF ? "Open the PDF" : "Make a PDF", systemImage: "doc.richtext") }

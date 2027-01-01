@@ -4,6 +4,7 @@ import re
 import threading
 
 import cdp
+import pen
 import pipeline
 
 REFERENCE = re.compile(r"(?:see )?(Account \d+) in ([^\s()]+_pass\.txt) \(folder ([^()]*(?:\([^()]*\))?[^()]*)\)")
@@ -32,7 +33,7 @@ def sections(body):
         if not line:
             continue
         starts_block = i == 0 or not lines[i - 1].strip()
-        short = len(line) <= 45 and not re.match(r"[-•*]\s", line) and not re.search(r"[.!?។,]$", line)
+        short = len(line) <= 45 and not pen.LINE.fullmatch(line) and not re.match(r"[-•*]\s", line) and not re.search(r"[.!?។,]$", line)
         if short and not pipeline.ARROW.search(line) and (
                 line.endswith(":") or re.match(HEADING_WORDS, line, re.I)
                 or (starts_block and ":" not in line and i + 1 < len(lines) and lines[i + 1].strip())):
@@ -65,7 +66,7 @@ def logins_html(logins):
     return f'<section class="where"><h2><i>🔒</i>Logins</h2>{cards}</section>'
 
 
-def blocks_html(body, logins=(), layouts=None, note=""):
+def blocks_html(body, logins=(), layouts=None, note="", ink=None):
     """The styled sections of a note, used by the PDF."""
     folders, blocks = {}, ""
     for heading, lines in sections(body):
@@ -78,7 +79,11 @@ def blocks_html(body, logins=(), layouts=None, note=""):
                 end += 1
             block, at = lines[at:end], at + 1
             bullet = re.match(r"[-•*]\s+(.*)", line)
-            if (block and pipeline.is_drawing(block, kind == "flow")) or len(pipeline.steps(line)) > 2:
+            hand = pen.LINE.fullmatch(line)
+            if hand:
+                inner += ("</ul>" if open_list else "") + f'<div class="hand">{ink(hand.group(1)) if ink else ""}</div>'
+                open_list = False
+            elif (block and pipeline.is_drawing(block, kind == "flow")) or len(pipeline.steps(line)) > 2:
                 inner += ("</ul>" if open_list else "") + pipeline.drawing(block or [line], lambda name: inline(name, folders), layouts, note)
                 open_list, at = False, max(at, end)
             elif bullet:
@@ -98,8 +103,8 @@ def blocks_html(body, logins=(), layouts=None, note=""):
     return blocks
 
 
-def build_html(note, accent, logins=(), layouts=None, key=""):
-    blocks = blocks_html(note["body"], logins, layouts, key)
+def build_html(note, accent, logins=(), layouts=None, key="", ink=None):
+    blocks = blocks_html(note["body"], logins, layouts, key, ink)
     when = note["when"]
     return f"""<!doctype html><meta charset="utf-8"><title>{esc(note['title'])}</title><style>
 :root{{--c:{accent}}}*{{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
@@ -124,6 +129,7 @@ li::marker{{color:var(--c)}}
 .where h2{{color:#8a5800;border:0}}
 .login{{background:#fff;border:1px solid #f4c56a;border-radius:9px;padding:8px 14px;margin:8px 0;break-inside:avoid}}
 .login p{{margin:2px 0;font:11pt/1.6 Menlo,"Khmer Sangam MN",monospace}}.login .blank{{color:#8a8f9e;font-family:inherit}}
+.hand{{margin:10px 0}}.hand svg{{display:block;width:100%;height:auto}}
 .drawing{{position:relative;margin:12px auto;break-inside:avoid}}.drawing svg{{position:absolute;left:0;top:0;overflow:visible}}
 .drawing path{{fill:none;stroke:#6b7285;stroke-width:1.7}}.drawing .tip{{fill:#6b7285;stroke:none}}
 .step{{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;font-size:13.5px;line-height:19px;font-weight:500;
@@ -132,7 +138,7 @@ border:1.8px solid var(--c);background:color-mix(in srgb,var(--c) 8%,#fff);borde
 <span class="tag">{esc(note['topic'])}</span><span class="tag">{when:%A, %d %B %Y}</span><span class="tag">{when:%H:%M}</span></header>{blocks}"""
 
 
-def make_pdf(note, accent, logins=(), layouts=None, key=""):
+def make_pdf(note, accent, logins=(), layouts=None, key="", ink=None):
     """Returns the PDF as bytes."""
     footer = ('<div style="width:100%;font:8px Helvetica Neue,Arial,sans-serif;color:#9aa1b4;text-align:center;-webkit-print-color-adjust:exact">'
               '<svg width="13" height="11" viewBox="0 0 818.0 713.0" style="vertical-align:-1.5px;margin-right:4px">'
@@ -141,4 +147,4 @@ def make_pdf(note, accent, logins=(), layouts=None, key=""):
               'TopNote · page '
               '<span class="pageNumber"></span> of <span class="totalPages"></span></div>')
     with _LOCK:
-        return cdp.pdf(cdp.find_browser(), build_html(note, accent, logins, layouts, key), footer)
+        return cdp.pdf(cdp.find_browser(), build_html(note, accent, logins, layouts, key, ink), footer)

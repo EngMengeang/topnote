@@ -5,6 +5,8 @@ import re
 import unicodedata
 from math import atan2, ceil, cos, degrees, hypot, isfinite, pi, sin
 
+import pen
+
 ARROW = re.compile(r"\s*(?:->|→|=>)\s*")
 SPACED = re.compile(r"\s(?:->|→|=>)(?:\s|$)")
 ENDS = re.compile(r"(?:->|→|=>)\s*$")
@@ -338,7 +340,11 @@ def parts(text, layouts, note):
         else:
             words += block
         block = []
-        if line is not None:
+        mine = pen.LINE.fullmatch(line or "")  # written by hand
+        if mine:
+            found += [{"text": "\n".join(words)}, {"pen": mine.group(1)}]
+            words = []
+        elif line is not None:
             words.append(line)
             heading = line if line.strip() else heading
     return found + [{"text": "\n".join(words)}]
