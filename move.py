@@ -6,7 +6,7 @@ from pathlib import Path
 
 from settings import DATA
 
-ITEMS = ("Notes", "Passnotes", "Deleted", ".draft", ".pending_accounts", ".drawings", ".removed_drawing")  # anything else in the folder is not ours
+ITEMS = ("Notes", "Passnotes", "Deleted", ".draft", ".pending_accounts", ".drawings", ".removed_drawing", ".favorites")  # anything else in the folder is not ours
 CODE = Path(__file__).resolve().parent
 
 

@@ -36,6 +36,7 @@ class Store:
         self.passnotes = self.root / "Passnotes"
         self.draft = self.root / ".draft"
         self.drawings = self.root / ".drawings"  # where the boxes of a pipeline are; numbers only
+        self.stars = self.root / ".favorites"  # which notes have a star: their places, one list
         self.removed = self.root / ".removed_drawing"  # the last one you deleted from the rough note
         for folder in (self.notes, self.passnotes):
             folder.mkdir(parents=True, exist_ok=True)
@@ -69,6 +70,25 @@ class Store:
         if layout:
             found[key] = layout
         self._write_drawings(found)
+
+    def read_stars(self):
+        try:
+            found = json.loads(self.stars.read_text(encoding="utf-8"))
+            return [x for x in found if isinstance(x, str)] if isinstance(found, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def write_stars(self, ids):
+        new = self.stars.with_name(".favorites.new")
+        new.write_text(json.dumps(list(dict.fromkeys(ids)), ensure_ascii=False), encoding="utf-8")
+        os.replace(new, self.stars)
+
+    def move_stars(self, ids):
+        """Notes have new names: {old place: new place}."""
+        old = self.read_stars()
+        new = [ids.get(x, x) for x in old]
+        if new != old:
+            self.write_stars(new)
 
     def read_removed(self):
         try:

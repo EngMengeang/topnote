@@ -80,6 +80,17 @@ def show_window(page):
         script = ('ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(%d)'
                   '.activateWithOptions(3);' % pid)
         subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=10)
+    elif os.name == "nt" and _proc:  # Windows does not let a hidden program take the front, but it may lift its window above the others
+        import ctypes
+        from ctypes import wintypes
+        import login
+        user = ctypes.WinDLL("user32")
+        user.IsIconic.argtypes = [wintypes.HWND]
+        user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+        for window, _ in login._windows(_proc.pid):
+            if not user.IsIconic(window):
+                for place in (-1, -2):  # above all, then like the others: it stays in front of them
+                    user.SetWindowPos(window, wintypes.HWND(place), 0, 0, 0, 0, 0x43)
 
 
 _door = threading.Lock()  # opening and closing happen one at a time

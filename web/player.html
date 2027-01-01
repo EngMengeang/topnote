@@ -11,6 +11,7 @@ if(/^[\w-]{11}$/.test(id)){
   const state=n=>{if(n!==last&&Number.isInteger(n)){last=n;tell("state",n)}};
   addEventListener("message",e=>{if(e.origin!==YT||e.source!==f.contentWindow)return;let d;try{d=JSON.parse(e.data)}catch{return}
     if(d.event==="onError"){last="error";tell("error",d.info)}else state(d.event==="onStateChange"?d.info:d.info?.playerState)});
+  addEventListener("message",e=>{if(e.source!==parent||!/^http:\/\/(127\.0\.0\.1|localhost):/.test(e.origin))return;const does={pause:["pauseVideo"],play:["playVideo"],volume:["setVolume",[Math.max(0,Math.min(100,+e.data.number||0))]]}[e.data?.what];if(does)say({event:"command",func:does[0],args:does[1]||[]})});
   // YouTube forgets what it hears before it is ready, so it is asked until the video plays or says why not
   f.onload=()=>{const ask=()=>{if(last===1||last==="error"||--left<0)return clearInterval(t);say({event:"listening"});for(const x of ["onError","onStateChange"])say({event:"command",func:"addEventListener",args:[x]})};let left=80;const t=setInterval(ask,250)};
   document.addEventListener("DOMContentLoaded",()=>document.body.append(f));

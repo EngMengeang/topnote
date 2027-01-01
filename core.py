@@ -39,7 +39,8 @@ HELP = """Type your notes as they come, in Khmer or English. Messy is fine.
 /private Folder: text - save exactly as typed, without AI
 /pdf words - make a PDF
 /find words - search your notes
-/folders - list your folders"""
+/folders - list your folders
+/pipeline what to draw - a drawing, made by the AI if you say what"""
 
 
 class Reply:
@@ -107,6 +108,11 @@ class App:
                 opened = self.delete_folder(reply, str(data["delete_folder"]))
             elif "delete" in data:
                 opened = self.delete(reply, str(data["delete"]))
+            elif "star" in data:
+                note, stars = self.find_note(str(data["star"])), self.store.read_stars()
+                if note:
+                    rest = [x for x in stars if x != note["id"]]
+                    self.store.write_stars(rest + [note["id"]] if data.get("on") else rest)
             elif "keep" in data:
                 self.keep(reply, data["keep"])
             elif "drawing" in data:
@@ -135,9 +141,10 @@ class App:
                 opened = {**opened, "drawings": self.store.read_drawings(), "removed": self.store.read_removed()}
             stamp = r"(?m)^\[\d{4}-\d\d-\d\d \d\d:\d\d\]\n"
             text = self.store.read_draft()
+            stars = set(self.store.read_stars())
             listed = [{"key": self.note_key(n["id"]), "title": n["title"], "topic": n["topic"],
                        "date": f"{n['when']:%d %b}", "when": f"{n['when']:%Y-%m-%dT%H:%M:%S}",
-                       "color": library.color(n["topic"]),
+                       "color": library.color(n["topic"]), "star": "yes" if n["id"] in stars else "",
                        "pdf": "yes" if self.pdf_versions(self.store.notes / n["id"]) else ""} for n in library.load_notes(self.store.root)]
             return reply.data(draft=len(re.findall(stamp, text)), page=self.page(text, stamp), notes=listed, **opened)
 
@@ -380,6 +387,7 @@ class App:
                 name = rename.rename_folder(self.store, old, wanted.get("name"))
                 keys = {self.note_key(x): self.note_key(name + x[len(old):]) for x in ids}
                 self.redrawn = self.store.move_drawings(keys)
+                self.store.move_stars({x: name + x[len(old):] for x in ids})
                 return {"name": name, "keys": keys}
             note = self.find_note(str(wanted.get("note", "")))
             if not note:
@@ -387,6 +395,7 @@ class App:
             new = rename.rename_note(self.store, note, wanted.get("name"))
             keys = {self.note_key(note["id"]): self.note_key(new)}
             self.redrawn = self.store.move_drawings(keys)
+            self.store.move_stars({note["id"]: new})
             return {"name": new.split("/")[1], "keys": keys}
         except rename.RenameError as e:
             reply.say(str(e))
