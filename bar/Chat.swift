@@ -16,29 +16,28 @@ struct Tabs: View {
 
     var body: some View {
         let z = model.zoom
-        HStack(spacing: 3 * z) {
+        HStack(spacing: 2 * z) {
             ForEach(Array(Tab.allCases.enumerated()), id: \.element) { i, tab in
                 let picked = model.tab == tab
                 Button { model.show(tab) } label: {
-                    HStack(spacing: 5 * z) {
-                        Image(systemName: tab.symbol).font(.system(size: 11 * z, weight: .medium))
-                        Text(tab.rawValue).font(.system(size: 12.5 * z, weight: picked ? .semibold : .medium))
-                        if (tab == .chat && model.answered) || (tab == .youtube && player.playing) {
-                            Circle().fill(Color(Theme.good)).frame(width: 5 * z, height: 5 * z)
-                        }
+                    HStack(spacing: 6 * z) {
+                        Image(systemName: tab.symbol).font(.system(size: 13 * z, weight: .medium))
+                            .overlay(alignment: .topTrailing) {
+                                if (tab == .chat && model.answered) || (tab == .youtube && player.playing) {
+                                    Circle().fill(Color(Theme.good)).frame(width: 6 * z, height: 6 * z).offset(x: 4 * z, y: -3 * z)
+                                }
+                            }
+                        if picked { Text(tab.rawValue).font(.system(size: 13 * z, weight: .medium)).fixedSize() }
                     }
                     .foregroundStyle(Color(picked ? Theme.ink : Theme.soft)).lineLimit(1)
-                    .frame(maxWidth: .infinity).frame(height: 28 * z)
-                    .background(RoundedRectangle(cornerRadius: 7 * z).fill(picked ? Color(Theme.picked) : .clear)
-                        .shadow(color: .black.opacity(picked ? 0.1 : 0), radius: 2, y: 1))
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, (picked ? 11 : 8) * z).frame(height: 30 * z)
+                    .background(Capsule().fill(picked ? Color(Theme.picked) : .clear))
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain).help("\(tab.rawValue) (⌘\(i + 1))")
+                .buttonStyle(.plain).help("\(tab.rawValue) (⌘\(i + 1))").accessibilityLabel(tab.rawValue)
                 .accessibilityAddTraits(picked ? .isSelected : [])
             }
         }
-        .padding(3 * z)
-        .background(RoundedRectangle(cornerRadius: 10 * z).fill(Color(Theme.hover)))
         .animation(.easeOut(duration: 0.16), value: model.tab)
     }
 }
@@ -68,7 +67,7 @@ struct ChatView: View {
         let z = model.zoom
         return ScrollView {
             VStack(alignment: .leading, spacing: 2 * z) {
-                Text("Ask your notes").font(.system(size: 16 * z, weight: .semibold, design: .serif)).foregroundStyle(Color(Theme.ink))
+                Text("Ask your notes").font(.system(size: 12 * z, weight: .medium)).foregroundStyle(Color(Theme.soft))
                     .padding(EdgeInsets(top: 14 * z, leading: 8 * z, bottom: 6 * z, trailing: 8 * z))
                 ForEach(ideas, id: \.self) { idea in
                     Row(z: z, picked: false, lit: false) { model.ask(idea) } content: { z in

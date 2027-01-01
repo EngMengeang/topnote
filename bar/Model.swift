@@ -7,6 +7,7 @@ struct Note: Identifiable, Equatable {
     let when: Date
     let color: NSColor
     let hasPDF: Bool
+    var star = false  // in Favorites
     var id: String { key }
 }
 
@@ -30,15 +31,15 @@ let draftCommands = [
     Command(name: "/find", detail: "Search inside your notes", symbol: "magnifyingglass", needsWords: true),
     Command(name: "/pdf", detail: "Make a PDF, found by its words", symbol: "doc.richtext", needsWords: true),
     Command(name: "/folders", detail: "List your notes by folder", symbol: "folder"),
-    Command(name: "/pipeline", detail: "Draw a pipeline", symbol: "flowchart"),
+    Command(name: "/pipeline", detail: "Draw a pipeline, or let the AI draw it", symbol: "flowchart"),
     Command(name: "/cancel", detail: "Throw this rough note away", symbol: "trash"),
     Command(name: "/help", detail: "All commands and shortcuts", symbol: "questionmark.circle")]
 let noteCommands = draftCommands.filter { ["/account", "/find", "/folders", "/pipeline", "/help"].contains($0.name) }
     + [Command(name: "/pdf", detail: "Make a PDF of this note", symbol: "doc.richtext")]
 
 enum Tab: String, CaseIterable {
-    case notes = "Notes", chat = "Chat", youtube = "YouTube"
-    var symbol: String { self == .notes ? "note.text" : self == .chat ? "bubble.left" : "play.rectangle" }
+    case notes = "Home", chat = "Chat", youtube = "YouTube"
+    var symbol: String { self == .notes ? "house" : self == .chat ? "bubble.left" : "play.rectangle" }
 }
 
 final class Model: NSObject, ObservableObject, NSTextViewDelegate {
@@ -78,8 +79,19 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     let style = Style()
     @Published var ready: String?  // a new note nobody has looked at yet
     @Published var passFiles: [String] = []
-    @Published var query = "" { didSet { if query != oldValue { if !query.isEmpty { tab = .notes }; search() } } }
+    @Published var query = "" { didSet { if query != oldValue { if !query.isEmpty { finding = true }; search() } } }
     @Published var found: [String]?
+    @Published var titleHeight: CGFloat = 34
+    @Published var finding = false  // the search lies over the page
+    func endFind() { finding = false; query = ""; focusPage() }
+    // What the search shows: what it found, or the notes you used last.
+    var results: [Note] { found == nil ? Array(notes.prefix(8)) : listed }
+    func setStar(_ note: Note) {
+        send(["star": note.key, "on": !note.star]) { [unowned self] reply in update(reply); status = note.star ? "Removed from Favorites" : "Added to Favorites" }
+    }
+    // Folders you closed in the list.
+    @Published var folded = Set(UserDefaults.standard.stringArray(forKey: "folded") ?? []) { didSet { UserDefaults.standard.set(Array(folded), forKey: "folded") } }
+    func fold(_ name: String) { if folded.contains(name) { folded.remove(name) } else { folded.insert(name) } }
     @Published var highlighted: String?
     // The folder you picked for the rough note. None: the AI chooses one.
     @Published var into = UserDefaults.standard.string(forKey: "into") {
@@ -103,19 +115,19 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         write()
         if !empty { status = "This rough note will go to \(folder)" }
     }
-    @Published var byFolder = UserDefaults.standard.bool(forKey: "byFolder") {
+    @Published var byFolder = UserDefaults.standard.object(forKey: "byFolder") as? Bool ?? true {
         didSet { UserDefaults.standard.set(byFolder, forKey: "byFolder") }
     }
-    @Published var searchFocus = 0 { didSet { tab = .notes; listHidden = false } }  // goes up by one to ask for the cursor
+    @Published var searchFocus = 0 { didSet { slash = []; highlighted = results.first?.key; finding = true } }  // goes up by one to ask for the cursor
     // Without the search and the notes list, the page has the whole window.
     @Published var listHidden = UserDefaults.standard.bool(forKey: "listHidden") {
         didSet { UserDefaults.standard.set(listHidden, forKey: "listHidden") }
     }
     // How wide the side with Notes, Chat and YouTube is, at normal text size. You drag its edge.
-    static let usualSide: CGFloat = 284
+    static let usualSide: CGFloat = 264
     @Published var side = UserDefaults.standard.object(forKey: "side") as? CGFloat ?? Model.usualSide
     func keepSide() { UserDefaults.standard.set(side, forKey: "side") }
-    func sideWidth(in all: CGFloat) -> CGFloat { max(264 * zoom, min(side * zoom, all - 330 * zoom)) }  // the page keeps its room
+    func sideWidth(in all: CGFloat) -> CGFloat { max(248 * zoom, min(side * zoom, all - 330 * zoom)) }  // the page keeps its room
     @Published var full = UserDefaults.standard.bool(forKey: "full") {  // the open page fills the screen
         didSet { UserDefaults.standard.set(full, forKey: "full") }
     }
@@ -159,7 +171,11 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         Layout.note = { [weak self] in self?.current ?? "" }
         page.openDrawing = { [unowned self] in draw($0) }
         page.deleteDrawing = { [unowned self] in deleteDrawing($0) }
-        page.leaveDrawing = { [unowned self] in endSketch() }
+        page.leaveDrawing = { [unowned self] in
+            if sketch?.thinking != nil { status = "The AI is drawing. Wait a moment, or press Stop."; return false }
+            endSketch()
+            return true
+        }
         player.send = { [unowned self] body, done in call(["youtube": body], done: done) }
         page.isRichText = false
         page.allowsUndo = true
@@ -200,7 +216,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     // The list, in the order it is shown.
     var groups: [(name: String, notes: [Note])] {
         var result: [(name: String, notes: [Note])] = []
-        for note in listed {
+        for note in notes {
             let name = byFolder ? note.topic : Model.period(note.when)
             if let i = result.firstIndex(where: { $0.name == name }) { result[i].notes.append(note) }
             else { result.append((name, [note])) }
@@ -228,7 +244,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     }
 
     func focusPage() {
-        guard renaming == nil, sketch == nil else { return }  // you are typing a name
+        guard renaming == nil, sketch == nil, !finding else { return }  // you are typing a name
         page.window?.makeFirstResponder(settings || player.big ? nil : page)
     }
 
@@ -391,6 +407,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
 
     func openNote(_ key: String) {
         guard working == nil else { return }
+        if finding { endFind() }
         endSketch()
         if renaming != nil { return endRename { [unowned self] in openNote(renamed[key] ?? key) } }
         help = false
@@ -521,7 +538,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         let fresh = rows.map {
             Note(key: $0["key"] ?? "", title: $0["title"] ?? "", topic: $0["topic"] ?? "",
                  when: format.date(from: $0["when"] ?? "") ?? Date(), color: Theme.folder($0["color"] ?? ""),
-                 hasPDF: !($0["pdf"] ?? "").isEmpty)
+                 hasPDF: !($0["pdf"] ?? "").isEmpty, star: !($0["star"] ?? "").isEmpty)
         }
         notes = fresh
         if let folder = into, !folders.contains(folder) { into = nil }  // it was moved or deleted
@@ -1002,16 +1019,16 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
 
     private func search() {
         let words = query.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else { found = nil; highlighted = nil; return }
+        guard !words.isEmpty else { found = nil; highlighted = finding ? results.first?.key : nil; return }
         send(["search": words]) { [unowned self] reply in
             guard query.trimmingCharacters(in: .whitespaces) == words else { return }
             found = reply["found"] as? [String] ?? []
-            highlighted = groups.first?.notes.first?.key
+            highlighted = listed.first?.key
         }
     }
 
     func moveHighlight(_ step: Int) {
-        let keys = groups.flatMap { $0.notes.map(\.key) }
+        let keys = results.map(\.key)
         guard !keys.isEmpty else { return }
         let at = keys.firstIndex(of: highlighted ?? "") ?? (step > 0 ? -1 : keys.count)
         highlighted = keys[max(0, min(at + step, keys.count - 1))]
@@ -1027,7 +1044,9 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         case "/cancel": askToThrowAway()
         case "/help": help = true
         case "/show": write()
-        case "/pipeline": draw()
+        case "/pipeline":
+            draw()
+            if !words.isEmpty, let sketch, sketch.fresh { sketch.want = words; askForDrawing() }
         case "/folders": byFolder = true; listHidden = false
         case "/find": query = words; searchFocus += 1
         case "/pdf":
@@ -1094,7 +1113,8 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     }
 
     func escape() {
-        if !slash.isEmpty { slash = [] }
+        if finding { if query.isEmpty { endFind() } else { query = "" } }
+        else if !slash.isEmpty { slash = [] }
         else if let sketch, sketch.pull != nil { sketch.stopPull() }
         else if let sketch, sketch.thinking != nil { sketch.thinking = nil }
         else if let sketch, sketch.asks, !sketch.fresh { sketch.asks = false; page.window?.makeFirstResponder(nil) }

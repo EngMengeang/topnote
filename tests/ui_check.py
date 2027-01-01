@@ -136,8 +136,8 @@ def main():
         subprocess.run(["swiftc", "-D", "UITEST", *sources, "-o", str(binary)], check=True)
         results = {}
         looks = {"rough": "light", "organize": "light", "find": "dark", "trouble": "dark", "first": "light", "settings": "light", "hide": "light", "motion": "light", "list": "light", "full": "light", "gallery": "light", "chat": "light", "youtube": "light", "suggest": "dark", "cover": "light", "into": "light", "rename": "light", "delete": "light", "title": "light", "draw": "light", "wild": "light", "drawnote": "light", "hidden": "light", "starts": "light", "loose": "light", "inline": "light", "ask": "light", "side": "light"}
-        only = os.environ.get("ONLY")  # one scenario
-        looks = {c: l for c, l in looks.items() if not only or c == only}
+        only = os.environ.get("ONLY")  # some scenarios, like find,hide
+        looks = {c: l for c, l in looks.items() if not only or c in only.split(",")}
         with ThreadPoolExecutor(6) as pool:  # more at once makes the timing checks unfair
             list(pool.map(lambda x: run(x[0], binary, pictures, x[1], results), looks.items()))
     text = "".join(results[c] for c in looks)

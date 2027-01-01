@@ -293,6 +293,25 @@ class Chat(Base):
         self.assertNotIn("Zebra991", text)
 
 
+class Favorites(Base):
+    def test_a_star_stays_through_new_names_and_goes_with_the_note(self):
+        self.store.save_note("Work", "Plan", "Plan", "text")
+        app = self.app
+        first = app.request({"text": ""})["notes"][0]
+        self.assertEqual(first["star"], "")
+        reply = app.request({"star": first["key"], "on": True})
+        self.assertEqual(reply["notes"][0]["star"], "yes")
+        app.request({"star": first["key"], "on": True})
+        self.assertEqual(len(self.store.read_stars()), 1)
+        app.request({"rename": {"note": first["key"], "name": "Better"}})
+        app.request({"rename": {"folder": "Work", "name": "Job"}})
+        note = app.request({"text": ""})["notes"][0]
+        self.assertEqual((note["title"], note["topic"], note["star"]), ("Better", "Job", "yes"))
+        self.assertEqual(app.request({"star": note["key"], "on": False})["notes"][0]["star"], "")
+        app.request({"star": "Job/Nope/Nope.txt", "on": True})
+        self.assertEqual(self.store.read_stars(), [])
+
+
 class PickedFolder(unittest.TestCase):
     def test_the_folder_you_pick_wins(self):
         with tempfile.TemporaryDirectory() as folder:

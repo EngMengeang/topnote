@@ -33,7 +33,8 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
     // Pipelines on this page. You see the drawing; its lines are there, but hidden.
     private var drawings: [(range: NSRange, pipeline: Pipeline, plan: Plan, scale: CGFloat, height: CGFloat, live: Bool)] = []
     var openDrawing: (NSRange) -> Void = { _ in }
-    var leaveDrawing: () -> Void = {}
+    var leaveDrawing: () -> Bool = { true }  // no: the AI is drawing, so the page waits
+    static func gutter(_ width: CGFloat, _ zoom: CGFloat) -> CGFloat { max(36 * zoom, ((width - 760 * zoom) / 2).rounded()) }
     private(set) var drawn: [(area: NSRect, range: NSRange, boxes: [NSRect], cross: NSRect)] = []
     var deleteDrawing: (NSRange) -> Void = { _ in }
 
@@ -74,7 +75,7 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
         if board != nil {  // a click beside the drawing ends it, and the cursor goes where you clicked
             var index = characterIndexForInsertion(at: at)
             let place = boardPlace, before = (string as NSString).length
-            leaveDrawing()
+            guard leaveDrawing() else { return }
             let more = (string as NSString).length - before
             if index > place { index = max(place, index + more) }
             if let range = hit?.range, range.location > place { hit!.range.location += more }
@@ -343,6 +344,8 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
         super.setFrameSize(size)
         guard abs(size.width - lastWidth) > 1 else { return }
         lastWidth = size.width
+        let side = Page.gutter(size.width, zoom) - 5
+        if textContainerInset.width != side { textContainerInset = NSSize(width: side, height: 4 * zoom) }
         if !drawings.isEmpty { DispatchQueue.main.async { [weak self] in self?.restyle() } }
     }
 
@@ -365,7 +368,7 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
 
     func restyle() {
         guard let storage = textStorage, !hasMarkedText() else { return }
-        let inset = NSSize(width: 36 * zoom - 5, height: 4 * zoom)
+        let inset = NSSize(width: Page.gutter(bounds.width, zoom) - 5, height: 4 * zoom)
         if textContainerInset != inset { textContainerInset = inset }
         insertionPointColor = Logo.cursor  // the cursor from the logo
         let paragraph = NSMutableParagraphStyle()

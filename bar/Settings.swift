@@ -8,6 +8,7 @@ enum Lines: String, CaseIterable { case lines = "Lines", grid = "Grid", dots = "
 }
 enum Small: String, CaseIterable { case onTop = "On top", behind = "Behind windows", hidden = "Only the logo" }
 enum Letters: String, CaseIterable { case clean = "Clean", book = "Book", typewriter = "Typewriter", round = "Round", classic = "Classic", hand = "Handwriting"
+    var title: Font.Design { self == .book || self == .classic ? .serif : .default }  // for big titles
     func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         let plain = NSFont.systemFont(ofSize: size, weight: weight), bold = weight.rawValue >= NSFont.Weight.semibold.rawValue
         func shaped(_ design: NSFontDescriptor.SystemDesign) -> NSFont { plain.fontDescriptor.withDesign(design).flatMap { NSFont(descriptor: $0, size: size) } ?? plain }
@@ -26,6 +27,7 @@ enum Letters: String, CaseIterable { case clean = "Clean", book = "Book", typewr
 struct Ready: Equatable {
     var name: String, look: Look, paper: String, lines: Lines, letters: Letters
     static let main = [
+        Ready(name: "Simple", look: .auto, paper: "White", lines: .plain, letters: .clean),
         Ready(name: "Classic", look: .auto, paper: "White", lines: .lines, letters: .clean),
         Ready(name: "Milk", look: .light, paper: "Cream", lines: .lines, letters: .book),
         Ready(name: "Meadow", look: .light, paper: "Forest", lines: .dots, letters: .clean),
@@ -79,13 +81,18 @@ final class Style: ObservableObject {
     init() {
         look = Look(rawValue: store.string(forKey: "look") ?? "") ?? .auto
         paper = Paper.all.first { [store] in $0.name == store.string(forKey: "paper") } ?? Paper.all[0]
-        lines = Lines(rawValue: store.string(forKey: "lines") ?? "") ?? .lines
+        let fresh = store.integer(forKey: "design") >= 2 || ["look", "paper", "lines", "letters"].allSatisfy { [store] in store.string(forKey: $0) == nil }
+        lines = Lines(rawValue: store.string(forKey: "lines") ?? "") ?? (fresh ? .plain : .lines)  // before, lines were the usual
         letters = Letters(rawValue: store.string(forKey: "letters") ?? "") ?? .clean
         auto = store.bool(forKey: "autoLook")
         small = Small(rawValue: store.string(forKey: "small") ?? "") ?? .onTop
         noteOnTop = !store.bool(forKey: "noteNotOnTop")
         openPDF = !store.bool(forKey: "keepPDFClosed")
         picture = NSImage(contentsOf: Style.pictureFile)
+        if store.integer(forKey: "design") < 2 {  // the new design shows itself once; a look you made yourself stays
+            store.set(2, forKey: "design")
+            if ready != nil { use(Ready.all[0]) } else { store.set(lines.rawValue, forKey: "lines") }
+        }
     }
 
     private func keep(_ value: String, _ name: String) {
@@ -283,7 +290,7 @@ struct SettingsPage: View {
                         Text((trial.shown ?? style.now).name).font(.system(size: 13 * z, weight: .semibold)).lineLimit(1)
                         Spacer(minLength: 0)
                         if let before = trial.before, before != style.now {
-                            Button("Undo") { style.use(before, auto: trial.wasAuto) }.buttonStyle(Push(kind: .quiet, z: z)).help("Back to the look you had")
+                            Button("Undo") { style.use(before, auto: trial.wasAuto) }.buttonStyle(Push(kind: .quiet, z: z)).help("Back to the look you had").spot("Undo")
                         }
                         Button("Surprise me") { surprise() }.buttonStyle(Push(kind: .soft, z: z))
                         Button("Done") { model.gallery = false }.buttonStyle(Push(kind: .main, z: z))
@@ -309,7 +316,7 @@ struct SettingsPage: View {
         return VStack(alignment: .leading, spacing: 10 * z) {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10 * z) {
                 ForEach(Ready.all, id: \.name) { one in
-                    card(one.name, now == one, z) { style.use(one) } content: { sample(one, z, words: true) }.onHover { look(at: one, $0) }
+                    card(one.name, now == one, z) { style.use(one) } content: { sample(one, z, words: true) }.spot("all " + one.name).onHover { look(at: one, $0) }
                 }
             }
             title("Colour", z).padding(.top, 8 * z)
@@ -365,11 +372,11 @@ struct SettingsPage: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel("\(name) look").accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.plain).spot(name).accessibilityLabel("\(name) look").accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func title(_ text: String, _ z: CGFloat) -> some View {
-        Text(text).font(.system(size: 15 * z, weight: .semibold, design: .serif)).accessibilityAddTraits(.isHeader)
+        Text(text).font(.system(size: 15 * z, weight: .semibold)).accessibilityAddTraits(.isHeader)
     }
 
     private func row<Content: View>(_ name: String, _ z: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
@@ -388,7 +395,7 @@ struct SettingsPage: View {
                     Text(one.rawValue).font(.system(size: 12.5 * z, weight: one == now ? .semibold : .regular)).lineLimit(1).fixedSize()
                         .foregroundStyle(Color(one == now ? Theme.ink : Theme.soft))
                         .padding(.horizontal, 10 * z).frame(height: 26 * z)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(one == now ? Color(Theme.picked) : .clear)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(one == now ? Color(Theme.raised) : .clear)
                             .shadow(color: .black.opacity(one == now ? 0.12 : 0), radius: 2, y: 1))
                         .animation(.smooth(duration: 0.18), value: one == now)
                         .contentShape(Rectangle())
@@ -460,7 +467,7 @@ struct Preview: View {
         }
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Sunday, 27 December").font(.system(size: 14 * z, weight: .semibold, design: .serif)).lineLimit(1)
+                Text("Sunday, 27 December").font(.system(size: 14 * z, weight: .bold, design: ready.letters.title)).lineLimit(1)
                     .padding(.leading, 16 * z).padding(.top, 11 * z).padding(.bottom, 4 * z)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(["exam ir ml tomorrow 8am", "- buy ink", "- call dara about data", "ប្រជុំនៅថ្ងៃច័ន្ទ"], id: \.self) { line in

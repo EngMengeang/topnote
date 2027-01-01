@@ -94,7 +94,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.escape = { [unowned self] in
-            guard model.open && (model.working != nil || model.settings || (model.sketch != nil && model.sketch?.naming == nil)) else { return false }
+            guard model.open && (model.working != nil || model.settings || model.finding || (model.sketch != nil && model.sketch?.naming == nil)) else { return false }
             model.escape()
             return true
         }
@@ -161,7 +161,8 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func shortcut(_ key: String) -> Bool {
         guard model.open else { return false }
-        if model.working != nil && key == "," { return true }
+        if model.working != nil && [",", "f", "k"].contains(key) { return true }
+        if model.finding && ["\r", "1", "2", "3", "n", ",", "\\"].contains(key) { model.endFind() }
         switch key {
         case "\r" where model.settings: break
         case "\r" where model.chatting: model.ask(model.question)
@@ -169,7 +170,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "\r": if model.current == nil { model.organize() } else { model.makePDF() }
         case ",": model.showSettings(!model.settings)
         case "n": model.write()
-        case "f": model.searchFocus += 1
+        case "f", "k": model.searchFocus += 1
         case "\\": model.toggleList()
         case "full": fill()
         case "w": model.close()

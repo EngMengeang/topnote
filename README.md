@@ -57,10 +57,10 @@ On Windows and Linux, TopNote opens in its own window.
 
 1. **Write.** Type your thoughts, one per line. It saves by itself.
 2. **Organize.** Click **Organize** (Command+Return, or Ctrl+Enter). Your note gets a title and a folder.
-3. **Read and change it.** Click a note on the right to open it. Click its title to rename it.
+3. **Read and change it.** Click a note on the left to open it. Click its title to rename it.
 4. **Make PDF.** Click **Make PDF** when the note is ready.
-5. **Draw.** Click the draw button at the top. Drag a box to move it, double-click to rename it, and click the green **+** for an arrow.
-6. **Delete.** Click the bin beside a note or a folder. It asks twice, then moves it to the Trash (the Recycle Bin on Windows), so you can still put it back.
+5. **Draw.** Click the draw button at the top, or type `/pipeline how an online order works` and the AI draws it. Drag a box to move it, double-click to rename it, and click the green **+** for an arrow.
+6. **Delete.** Point at a note or a folder, click **•••**, then **Delete**. It asks twice, then moves it to the Trash (the Recycle Bin on Windows), so you can still put it back.
 
 Useful commands, typed at the start of a line:
 
@@ -69,6 +69,7 @@ Useful commands, typed at the start of a line:
 | `/account Kaggle: email password` | Keeps a login in a separate file. The AI never sees it. |
 | `/private Work: text` | Saves the note exactly as you wrote it, without the AI |
 | `/find budget` | Searches your notes |
+| `/pipeline how an online order works` | The AI draws it. Without words, you draw it yourself |
 
 Everything else is in the [full guide](docs/GUIDE.md).
 

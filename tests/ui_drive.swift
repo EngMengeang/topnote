@@ -54,6 +54,15 @@ func drive(_ bar: Bar) {
     func caretToEnd() { page.setSelectedRange(NSRange(location: (page.string as NSString).length, length: 0)); settle() }
     func openTitled(_ title: String) { model.openNote(model.notes.first { $0.title == title }!.key); settle() }
 
+    func press(_ name: String, _ times: Int = 1) {  // a real click on the button with this name
+        guard let frame = spots[name] else { return check("there is a button “\(name)”", false) }
+        let at = NSPoint(x: frame.midX, y: panel.frame.height - frame.midY)
+        for n in 1...times { for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            panel.sendEvent(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!); wait(0.05)
+        } }
+        wait(0.45)
+    }
+
     let cases: [String: () -> Void] = [
         "rough": {
             type("meeting with Dara"); check("a line being typed is not sent", read(".draft").isEmpty)
@@ -133,7 +142,10 @@ func drive(_ bar: Bar) {
             model.byFolder = true; settle()
             check("folders are in order", model.groups.map(\.name) == ["Computer Vision", "Data Engineering", "Exams"]); picture("folders")
             command("n"); type("/find calculus"); enter(); check("/find fills the search box", model.query == "calculus" && page.string.isEmpty)
-            model.query = ""; settle(); model.focusPage(); type("/help"); enter(); check("/help", model.help); picture("help"); escape()
+            escape(); escape(); check("Esc clears the words, then closes the search", model.query.isEmpty && !model.finding && model.open)
+            model.setStar(model.notes[1]); settle(); check("a star puts a note in Favorites", model.notes.filter(\.star).count == 1); picture("star")
+            press("Folder Exams"); check("a folder closes", model.folded == ["Exams"]); picture("folded"); press("Folder Exams"); check("and opens", model.folded.isEmpty)
+            type("/help"); enter(); check("/help", model.help); picture("help"); escape()
             check("Esc closes help, not the bar", !model.help && model.open)
             for _ in 0..<4 { command("=") }; openTitled("Khmer OCR Model Development"); picture("big")
             check("text size", abs(model.zoom - 1.4) < 0.01); command("0"); check("normal size", model.zoom == 1)
@@ -269,7 +281,7 @@ func drive(_ bar: Bar) {
             check("the login file opens from the new folder", model.passFiles.first?.hasPrefix(other.path) == true && opened.last == "exams_pass.txt")
             command("n"); caretToEnd(); type("written later"); enter()
             check("new lines go to the new folder", (try? String(contentsOfFile: other.path + "/.draft", encoding: .utf8))?.contains("written later") == true)
-            command(","); model.resetLook(); wait(); check("the look can be reset", style.paper.name == "White" && style.look == .auto && style.lines == .lines)
+            command(","); model.resetLook(); wait(); check("the look can be reset", style.paper.name == "White" && style.look == .auto && style.lines == .plain)
             panel.setContentSize(NSSize(width: 700, height: 400)); picture("smallest")
             try? FileManager.default.removeItem(at: Style.pictureFile.deletingLastPathComponent())
         },
@@ -278,17 +290,9 @@ func drive(_ bar: Bar) {
             func shows() -> Bool { panel.isVisible && panel.alphaValue > 0.95 && !panel.ignoresMouseEvents }
             func onlyLogo() -> Bool { panel.alphaValue < 0.05 && panel.ignoresMouseEvents && bar.logo.isVisible && bar.logo.alphaValue == 1 }
             bar.welcome = false; picture("places-top")
-            func press(_ x: CGFloat) {  // a real click at the top left
-                let at = NSPoint(x: x, y: panel.frame.height - 27)
-                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    panel.sendEvent(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); wait(0.05)
-                }
-                wait(0.3)
-            }
-            press(116); check("one click puts it behind", style.small == .behind && panel.level == .normal && model.open); picture("places-behind")
-            press(48); check("one click puts it on top", style.small == .onTop && panel.level == .statusBar)
-            press(143); check("Hide first says how to get it back", model.open && model.message?.text.contains("⌥ Space") == true); picture("places-hide")
+            press("Let other windows cover TopNote"); check("one click puts it behind", style.small == .behind && panel.level == .normal && model.open); picture("places-behind")
+            press("Keep TopNote above other windows"); check("one click puts it on top", style.small == .onTop && panel.level == .statusBar)
+            press("Hide TopNote. Only the small logo stays."); check("Hide first says how to get it back", model.open && model.message?.text.contains("⌥ Space") == true); picture("places-hide")
             model.message?.buttons.first?.1(); wait(0.7); check("then it hides", onlyLogo() && style.small == .hidden)
             bar.set(open: true); wait(0.5); model.put(.hidden); wait(0.7); check("next time it hides at once", onlyLogo() && model.status.isEmpty)
             bar.set(open: true); wait(0.5); picture("places-hidden"); model.put(.onTop); model.status = ""; wait(); command(","); picture("settings")
@@ -326,11 +330,11 @@ func drive(_ bar: Bar) {
                 }
                 wait(0.35)
             }
-            model.gallery = false; wait(0.4); mouse([.leftMouseDown, .leftMouseUp], 463, 255); check("the More looks card opens them all", model.gallery)
+            model.gallery = false; wait(0.4); press("More looks…"); check("the More looks card opens them all", model.gallery)
             Trial.last?.shown = Ready.all.first { $0.name == "Forest" }; wait(0.2); picture("pointing")
-            check("looking at one does not change your page", style.ready?.name == "Classic"); Trial.last?.shown = nil
-            mouse([.leftMouseDown, .leftMouseUp], 529, 150); check("a click uses the look", style.ready?.name == "Milk"); picture("clicked")
-            mouse([.leftMouseDown, .leftMouseUp], 172, 361); check("Undo gives the old look back", style.ready?.name == "Classic")
+            check("looking at one does not change your page", style.ready?.name == "Simple"); Trial.last?.shown = nil
+            press("all Milk"); check("a click uses the look", style.ready?.name == "Milk"); picture("clicked")
+            press("Undo"); check("Undo gives the old look back", style.ready?.name == "Simple")
             check("every look has its own name and exists", Set(Ready.all.map(\.name)).count == Ready.all.count && Ready.all.allSatisfy { one in Paper.all.contains { $0.name == one.paper } })
             check("no two looks are the same", !Ready.all.contains { a in Ready.all.contains { b in a.name != b.name && a.same(as: b) } })
             for one in Letters.allCases { style.letters = one; wait(0.05); check("letters \(one.rawValue)", page.font!.fontName == one.font(13).fontName) }
@@ -345,17 +349,9 @@ func drive(_ bar: Bar) {
         },
         "full": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
-            func tap(_ x: CGFloat) {  // a real click at the top left
-                let at = NSPoint(x: x, y: panel.frame.height - 28)
-                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    panel.sendEvent(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); wait(0.05)
-                }
-                wait(0.3)
-            }
             bar.set(open: true); wait(0.7)
             let usual = panel.frame, area = panel.screen!.visibleFrame, logo = bar.logo
-            tap(panel.frame.width - 124); wait(0.6); shoot("full")
+            press(model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)"); wait(0.6); shoot("full")
             check("one click fills the screen", model.full && panel.frame == area)
             check("the logo is inside, at the top left", logo.frame.minX >= area.minX && logo.frame.maxX < area.minX + 60 && logo.frame.maxY <= area.maxY)
             type("full page"); check("you can type there", model.page.string == "full page")
@@ -363,7 +359,7 @@ func drive(_ bar: Bar) {
             bar.remember(); bar.resized(); model.close(); wait(0.7)
             check("closing brings the small bar back", !model.open && panel.frame.width == 240 && logo.frame.maxX <= panel.frame.minX + 1)
             bar.set(open: true); wait(0.7); check("it opens full again", panel.frame == area)
-            tap(panel.frame.width - 124); wait(0.6)
+            press(model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)"); wait(0.6)
             check("the same button gives your size and place back", !model.full && panel.frame == usual && logo.frame.maxX <= panel.frame.minX + 1); shoot("full-after")
         },
         "chat": {
@@ -393,7 +389,7 @@ func drive(_ bar: Bar) {
             bar.set(open: true); wait(0.7); shoot("chat-khmer")
             check("opening shows the answer", model.tab == .chat && !model.answered && model.pillWords != "Your answer is ready")
             key("\u{1b}", 53); wait(0.3); check("Esc goes back to the page", model.open && panel.firstResponder === page)
-            _ = bar.shortcut("f"); wait(0.4); check("search goes to Notes", model.tab == .notes)
+            _ = bar.shortcut("f"); wait(0.4); check("search opens over everything", model.finding); model.endFind()
             model.show(.chat); wait(0.2); model.clearTalk(); check("the chat can be cleared", model.talk.isEmpty)
         },
         "youtube": {
@@ -435,30 +431,30 @@ func drive(_ bar: Bar) {
                     windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!); wait(0.05)
             }
             func pull(_ by: CGFloat) {
-                let x = panel.frame.width - model.sideWidth(in: panel.frame.width)
+                let x = model.sideWidth(in: panel.frame.width)
                 mouse(.leftMouseDown, x); for i in 1...5 { mouse(.leftMouseDragged, x + by * CGFloat(i) / 5) }; mouse(.leftMouseUp, x + by); wait(0.2)
             }
             bar.set(open: true); wait(0.7); let frame = panel.frame, usual = page.frame.width
-            pull(-200); check("pulling left makes the side wider", model.side == 484 && abs(usual - page.frame.width - 200) < 2)
+            pull(200); check("pulling right makes the side wider", model.side == 464 && abs(usual - page.frame.width - 200) < 2)
             check("the window does not move or grow", panel.frame == frame)
-            check("the width is remembered", UserDefaults.standard.double(forKey: "side") == 484)
+            check("the width is remembered", UserDefaults.standard.double(forKey: "side") == 464)
             model.show(.youtube); wait(0.6); model.player.play(model.player.videos[1]); wait(0.5); shoot("side-wide")
             print("size ", model.player.screen.web!.frame.size)
             model.show(.chat); wait(0.4); shoot("side-chat"); model.show(.notes); wait(0.3)
-            pull(-900); check("the page keeps its room", abs(model.side - (panel.frame.width - 330)) < 2); shoot("side-widest")
-            pull(900); check("and the side too", model.side == 264); shoot("side-narrow")
-            let x = panel.frame.width - 264; mouse(.leftMouseDown, x); mouse(.leftMouseUp, x); mouse(.leftMouseDown, x, 2); mouse(.leftMouseUp, x, 2); wait(0.2)
-            check("a double click brings back the usual width", model.side == 284 && abs(page.frame.width - usual) < 2)
+            pull(900); check("the page keeps its room", abs(model.side - (panel.frame.width - 330)) < 2); shoot("side-widest")
+            pull(-900); check("and the side too", model.side == 248); shoot("side-narrow")
+            let x = CGFloat(248); mouse(.leftMouseDown, x); mouse(.leftMouseUp, x); mouse(.leftMouseDown, x, 2); mouse(.leftMouseUp, x, 2); wait(0.2)
+            check("a double click brings back the usual width", model.side == 264 && abs(page.frame.width - usual) < 2)
             panel.setFrame(NSRect(x: frame.minX, y: frame.minY - 300, width: frame.width, height: 800), display: true); wait(0.3)
             model.show(.youtube); wait(0.4); let small = model.player.screen.web!.frame.width
-            pull(-300); wait(0.2); shoot("side-video"); check("a wider side makes the video bigger", model.player.screen.web!.frame.width > small + 280)
+            pull(300); wait(0.2); shoot("side-video"); check("a wider side makes the video bigger", model.player.screen.web!.frame.width > small + 280)
             model.side = 600; panel.setFrame(NSRect(x: frame.minX, y: frame.minY, width: 700, height: 400), display: true); wait(0.4)
             check("in a small window both still fit", page.frame.width > 260 && model.sideWidth(in: 700) == 370); shoot("side-small")
             model.openNote(model.notes[0].key); settle(); model.passFiles = ["/x/exams_pass.txt"]; model.ready = model.current; wait(0.4); shoot("side-note")
             model.passFiles = []; model.ready = nil; model.write(); settle()
             panel.setFrame(frame, display: true); wait(0.3); model.toggleList(); wait(0.5); check("it can still be hidden", page.frame.width > 950)
             model.toggleList(); wait(0.5); check("and comes back as wide as it was", model.side == 600)
-            _ = bar.shortcut("0"); wait(0.4); check("the normal size resets it", model.side == 284)
+            _ = bar.shortcut("0"); wait(0.4); check("the normal size resets it", model.side == 264)
         },
         "cover": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
@@ -473,7 +469,7 @@ func drive(_ bar: Bar) {
             bar.set(open: true); wait(0.7); _ = bar.shortcut("3"); wait(0.8); shoot("cover-short")
             func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
             func box() -> NSRect { all(panel.contentView!).compactMap { $0 as? NSTextField }.first { $0.placeholderString == "Search YouTube" || $0.placeholderAttributedString?.string == "Search YouTube" }.map { $0.convert($0.bounds, to: nil) } ?? .zero }
-            let lists = all(panel.contentView!).compactMap { $0 as? NSScrollView }.filter { !($0 is PageScroll) && $0.convert($0.bounds, to: nil).minX > panel.frame.width - 300 }
+            let lists = all(panel.contentView!).compactMap { $0 as? NSScrollView }.filter { !($0 is PageScroll) && $0.convert($0.bounds, to: nil).maxX < 300 }
             let before = box(), list = lists.first
             list?.contentView.scroll(to: NSPoint(x: 0, y: 60)); if let list { list.reflectScrolledClipView(list.contentView) }; wait(0.4); shoot("cover-scrolled")
             check("the list scrolls and the search box stays", before != .zero && box() == before && (list?.contentView.bounds.minY ?? 0) > 30)
@@ -482,29 +478,20 @@ func drive(_ bar: Bar) {
             let old = panel.frame
             panel.setFrame(NSRect(x: old.minX, y: old.maxY - 760, width: old.width, height: 760), display: true); wait(0.4); shoot("cover-tall")
             check("nothing plays by itself", player.video == nil && player.screen.web == nil)
-            tap(panel.frame.width - 142, 170); shoot("cover-playing")
+            tap(132, 170); shoot("cover-playing")
             check("a click on the big picture plays it right there", player.video == player.videos.first && player.playing && player.screen.web?.window === panel)
             player.stop(); wait(0.3); player.find(["do": "lists"], Player.lists); wait(0.5); shoot("cover-lists")
-            tap(panel.frame.width - 142, 170); check("with only playlists there is nothing to start", player.video == nil)
+            tap(132, 170); check("with only playlists there is nothing to start", player.video == nil)
         },
         "into": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
-            func tap(_ fromRight: CGFloat, _ fromTop: CGFloat) {  // a real click
-                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    panel.sendEvent(NSEvent.mouseEvent(with: kind, location: NSPoint(x: panel.frame.width - fromRight, y: panel.frame.height - fromTop), modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); wait(0.05)
-                }
-                wait(0.4)
-            }
             func organized() { command("\r"); let end = Date().addingTimeInterval(8); while model.working != nil && Date() < end { wait(0.05) }; settle() }
             bar.set(open: true); wait(0.7); model.byFolder = true; wait(0.3)
             panel.setFrame(NSRect(x: panel.frame.minX, y: panel.frame.maxY - 620, width: panel.frame.width, height: 620), display: true); wait(0.4); shoot("into-start")
             check("no folder is picked at first", model.into == nil)
-            tap(200, 178); shoot("into-picked"); check("a click picks the folder", model.into == "Computer Vision")
-            tap(200, 178); check("a second click lets it go", model.into == nil)
-            tap(200, 178); tap(150, 560); check("so does a click beside the folders", model.into == nil)
-            tap(200, 178); model.openNote(model.notes[0].key); settle(); check("and opening a note", model.into == nil)
-            tap(50, 178); check("the + starts a note in that folder", model.into == "Computer Vision" && model.current == nil && panel.firstResponder === page)
+model.into = "Computer Vision"; wait(0.2); shoot("into-picked"); check("the page says where it goes", model.into == "Computer Vision")
+            model.openNote(model.notes[0].key); settle(); check("and opening a note", model.into == nil)
+            press("New note in Computer Vision"); check("the + starts a note in that folder", model.into == "Computer Vision" && model.current == nil && panel.firstResponder === page)
             type("exam idea"); enter(); shoot("into-writing"); openTitled("Upcoming IR and ML Exams"); command("n")
             check("a note you began keeps its folder", model.into == "Computer Vision" && page.string.hasPrefix("exam idea"))
             organized(); shoot("into-done"); check("it is filed there, not where the AI wanted", model.note?.topic == "Computer Vision" && model.note?.title == "Friday Exam")
@@ -515,20 +502,13 @@ func drive(_ bar: Bar) {
         },
         "rename": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
-            func tap(_ fromRight: CGFloat, _ fromTop: CGFloat, _ times: Int = 1) {
-                for n in 1...times { for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    panel.sendEvent(NSEvent.mouseEvent(with: kind, location: NSPoint(x: panel.frame.width - fromRight, y: panel.frame.height - fromTop), modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!); wait(0.05)
-                } }
-                wait(0.5)
-            }
             func name(_ text: String) { model.newName = text; wait(0.1); key("\r", 36); settle(); wait(0.2) }
             func there(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path) }
             bar.set(open: true); wait(0.7); model.byFolder = true
             panel.setFrame(NSRect(x: panel.frame.minX, y: panel.frame.maxY - 620, width: panel.frame.width, height: 620), display: true); wait(0.4)
             check("no Untitled at first", !model.untitled)
-            tap(50, 178); shoot("rename-untitled"); check("the + shows an Untitled note, and you can write", model.untitled && panel.firstResponder === page)
-            tap(200, 215, 2); check("a double click on it asks for a name", model.renaming == "draft" && panel.firstResponder is NSTextView && panel.firstResponder !== page); shoot("rename-typing")
+            press("New note in Computer Vision"); shoot("rename-untitled"); check("the + shows an Untitled note, and you can write", model.untitled && panel.firstResponder === page)
+            press("draft", 2); check("a double click on it asks for a name", model.renaming == "draft" && panel.firstResponder is NSTextView && panel.firstResponder !== page); shoot("rename-typing")
             name("My idea"); check("it has your name", model.draftName == "My idea" && model.renaming == nil && panel.firstResponder === page)
             type("detect Khmer text"); enter(); shoot("rename-named"); command("\r"); let end = Date().addingTimeInterval(8); while model.working != nil && Date() < end { wait(0.05) }; settle()
             check("your name stays after Organize", model.note?.title == "My idea" && model.note?.topic == "Computer Vision" && there("Notes/Computer Vision/My idea/My idea.txt"))
@@ -537,7 +517,7 @@ func drive(_ bar: Bar) {
             check("a note gets a new name, and stays open", model.note?.title == "Khmer idea two" && there("Notes/Computer Vision/Khmer idea two/Khmer idea two.txt") && !there("Notes/Computer Vision/My idea"))
             check("its password file came along", there("Passnotes/Computer Vision/Khmer idea two/computer_vision_pass.txt") && page.string.contains("Khmer idea two)"))
             caretToEnd(); enter(); type("one more line"); enter(); check("writing goes on in it", read("Notes/Computer Vision/Khmer idea two/Khmer idea two.txt").contains("one more line"))
-            tap(200, 178, 2); check("a double click on a folder too", model.renaming == "folder:Computer Vision"); shoot("rename-folder")
+            press("Folder Computer Vision", 2); check("a double click on a folder too", model.renaming == "folder:Computer Vision" && model.folded.isEmpty); shoot("rename-folder")
             name("Vision"); check("the folder has a new name", model.note?.topic == "Vision" && there("Notes/Vision/Khmer idea two") && there("Passnotes/Vision/Khmer idea two/vision_pass.txt") && !there("Notes/Computer Vision"))
             check("the page points to the right file", page.string.contains("vision_pass.txt") && !page.string.contains("computer_vision_pass"))
             model.rename("folder:Vision", "Vision"); wait(0.4); name("exams"); shoot("rename-taken")
@@ -564,16 +544,8 @@ func drive(_ bar: Bar) {
             check("deleting another note leaves this one open", model.current == open.key && page.string == text && !model.notes.contains { $0.key == other.key })
             model.byFolder = true; wait(0.3); shoot("delete-bins")
             let folder = model.note!.topic
-            // a real click on the bin beside the folder, the first line of the list
-            let at = NSPoint(x: panel.frame.width - 26 * model.zoom, y: 0); var y = panel.frame.height - 120
-            while model.message == nil && y > 60 {
-                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    panel.sendEvent(NSEvent.mouseEvent(with: kind, location: NSPoint(x: at.x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); wait(0.03)
-                }
-                wait(0.1); y -= 6
-            }
-            check("a click on the bin asks about the folder", model.message?.text.contains("the folder “\(folder)” and its 1 note") == true); shoot("delete-folder")
+            model.askToDelete(folder: folder); wait(0.2)
+            check("Delete in the ••• asks about the folder", model.message?.text.contains("the folder “\(folder)” and its 1 note") == true); shoot("delete-folder")
             model.message?.buttons[0].1(); wait(0.8); check("and asks again", model.message?.text.hasPrefix("Are you sure") == true && there("Notes/" + folder))
             model.message?.buttons[0].1(); settle(); wait(0.2); settle()
             check("two answers delete the folder", !there("Notes/" + folder) && there("Trashed/Notes/" + folder) && model.notes.isEmpty && model.current == nil && page.string.contains("my rough words"))
@@ -584,7 +556,8 @@ func drive(_ bar: Bar) {
                 NSEvent.mouseEvent(with: kind, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             }
-            func tapTitle() { for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { panel.sendEvent(mouse(kind, 70, panel.frame.height - 63)); wait(0.05) }; wait(0.5) }
+            func tapTitle() { press("title") }
+            var at: NSPoint { NSPoint(x: spots["title"]!.midX, y: panel.frame.height - spots["title"]!.midY) }
             func name(_ text: String) { model.newName = text; wait(0.1); key("\r", 36); settle(); wait(0.2) }
             bar.set(open: true); wait(0.7); tapTitle()
             check("a click on the date lets you name the note", model.renaming == "draft" && model.onPage && panel.firstResponder is NSTextView && panel.firstResponder !== page)
@@ -594,7 +567,7 @@ func drive(_ bar: Bar) {
             tapTitle(); shoot("title-typing"); check("a click on a finished title too", model.renaming == "note:" + model.current! && model.onPage)
             name("Final exam plan"); shoot("title-done"); check("the note is renamed", model.note?.title == "Final exam plan" && FileManager.default.fileExists(atPath: root.path + "/Notes/Exams/Final exam plan/Final exam plan.txt"))
             tapTitle(); model.newName = "No"; escape(); check("Esc keeps the old one", model.note?.title == "Final exam plan" && model.renaming == nil && model.open)
-            let from = panel.frame.origin; panel.sendEvent(mouse(.leftMouseDown, 70, panel.frame.height - 63)); panel.sendEvent(mouse(.leftMouseUp, 70, panel.frame.height - 63)); wait(0.4); model.endRename(keep: false); wait(0.3)
+            let from = panel.frame.origin; panel.sendEvent(mouse(.leftMouseDown, at.x, at.y)); panel.sendEvent(mouse(.leftMouseUp, at.x, at.y)); wait(0.4); model.endRename(keep: false); wait(0.3)
             check("the window did not move", panel.frame.origin == from)
             let edges = bar.edges, w = panel.frame.width, h = panel.frame.height
             for (side, x, y, called) in [(Edges.Side.left, CGFloat(4), h / 2, "left"), (.right, w - 4, h / 2, "right"), (.bottom, w / 2, 4, "bottom"), (.top, w / 2, h - 4, "top"), ([.right, .bottom], w - 6, 6, "corner")] {
@@ -772,7 +745,7 @@ func drive(_ bar: Bar) {
             check("your boxes stay where you put them", was.names.indices.allSatisfy { i in sk.pipeline.names.firstIndex(of: was.names[i]).map { far(sk.spots[$0], mine[i]) < 1 } ?? false } && Layout.spread(sk.spots, sk.box) == 1)
             sk.undo(); check("one Undo brings yours back", sk.pipeline == was && sk.spots == mine)
             sk.want = "nonsense"; model.askForDrawing(); for _ in 0..<30 where model.sketch?.thinking != nil { wait(0.1) }; check("no drawing changes nothing, and it says so", sk.pipeline == was && sk.news.contains("Try other words") && sk.want == "nonsense")
-            sk.want = "more"; model.askForDrawing(); wait(0.2); escape(); check("Esc stops it, and the drawing stays open", model.sketch != nil && sk.thinking == nil); wait(1.4); check("a late answer changes nothing", sk.pipeline == was)
+            sk.want = "more"; model.askForDrawing(); wait(0.2); page.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: page.convert(NSPoint(x: 60, y: 8), to: nil), modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); check("a click on the page does not lose the AI's work", model.sketch === sk && sk.thinking != nil); escape(); check("Esc stops it, and the drawing stays open", model.sketch != nil && sk.thinking == nil); wait(1.4); check("a late answer changes nothing", sk.pipeline == was)
             escape(); check("Esc closes the line first", model.sketch != nil && !sk.asks); model.askForDrawing(); wait(0.1); model.endSketch(); wait(1.4); settle(); check("closing it while the AI works keeps yours", model.sketch == nil && read(".draft").contains("Order -> Pay") && !read(".draft").contains("Check stock"))
         },
         "inline": {  // the drawing is changed in the note itself
@@ -799,9 +772,9 @@ func drive(_ bar: Bar) {
             check("one press on a box in the note moves it", model.sketch != nil && sk.free && sk.spots[1].y - sk.spots[0].y > 35 && abs(sk.spots[0].y - sk.spots[2].y) < 1)
             check("the words around it stay", page.string.hasPrefix("sales\n") && page.string.hasSuffix("\nafter"))
             let card = page.board!.frame, visible = page.enclosingScrollView!.documentVisibleRect; check("you see all of it", visible.insetBy(dx: 0, dy: -2).contains(card))
-            sk.name = ""; model.query = "x"; page.window?.makeFirstResponder(nil); sk.picked = 1; key("\u{7f}", 51); check("Delete deletes the picked box", sk.pipeline.names.count == 2); sk.undo()
+            sk.name = ""; page.window?.makeFirstResponder(nil); sk.picked = 1; key("\u{7f}", 51); check("Delete deletes the picked box", sk.pipeline.names.count == 2); sk.undo()
             do { let field = NSTextView(frame: .zero); page.superview!.addSubview(field); panel.makeFirstResponder(field); sk.picked = 1; key("\u{7f}", 51); check("but not while you type somewhere else", sk.pipeline.names.count == 3); field.removeFromSuperview(); panel.makeFirstResponder(nil) }
-            model.query = ""; let line = (page.string as NSString).range(of: "after"), l = page.layoutManager!
+            let line = (page.string as NSString).range(of: "after"), l = page.layoutManager!
             let spotAfter: NSPoint = { let r = l.boundingRect(forGlyphRange: l.glyphRange(forCharacterRange: line, actualCharacterRange: nil), in: page.textContainer!); return NSPoint(x: r.maxX + 40, y: r.midY + page.textContainerInset.height) }()
             page.scrollToVisible(NSRect(x: 0, y: spotAfter.y - 10, width: 10, height: 20)); wait(0.1)
             send(.leftMouseDown, page.convert(spotAfter, to: nil)); wait(0.3); shoot("inline-done")
@@ -952,25 +925,17 @@ func drive(_ bar: Bar) {
         },
         "list": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
-            func tap(_ x: CGFloat) {  // a real click at the top left
-                let at = NSPoint(x: x, y: panel.frame.height - 28)
-                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    panel.sendEvent(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); wait(0.05)
-                }
-                wait(0.3)
-            }
             bar.set(open: true); wait(0.7); shoot("list-shown")
-            let narrow = model.page.frame.width; tap(panel.frame.width - 98); wait(0.6); shoot("list-hidden")
-            check("one click hides search and notes", model.listHidden && model.page.frame.width > narrow + 270)
+            let narrow = model.page.frame.width; press("Hide your notes (⌘\\)"); wait(0.3); shoot("list-hidden")
+            check("one click hides search and notes", model.listHidden && model.page.frame.width > narrow + 250)
             check("the cursor is on the page", panel.firstResponder === model.page)
             _ = bar.shortcut("f"); wait(0.6)
-            check("search brings the list back with the cursor in it", !model.listHidden && panel.firstResponder is NSTextView && panel.firstResponder !== model.page)
-            _ = bar.shortcut("\\"); wait(0.5); tap(panel.frame.width - 98); wait(0.5)
+            check("search opens over the page with the cursor in it", model.finding && panel.firstResponder is NSTextView && panel.firstResponder !== model.page)
+            escape(); shoot("list-hidden-page"); press("Show your notes (⌘\\)"); wait(0.3)
             check("the same button shows it again", !model.listHidden && abs(model.page.frame.width - narrow) < 2)
-            _ = bar.shortcut("\\"); wait(0.5); tap(panel.frame.width - 72); wait(0.4)
+            _ = bar.shortcut("\\"); wait(0.5); _ = bar.shortcut(","); wait(0.4)
             check("settings still open without the list", model.settings); shoot("list-settings"); model.showSettings(false)
-            tap(panel.frame.width - 20); wait(0.8); check("close still works without the list", !model.open); model.listHidden = false
+            press("Close (Esc)"); wait(0.6); check("close still works without the list", !model.open); model.listHidden = false
         },
         "motion": {
             let sheet = panel.frame

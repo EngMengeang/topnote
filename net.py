@@ -28,7 +28,13 @@ def post(url, data, headers, timeout):
         with urllib.request.urlopen(req, timeout=timeout, context=_context()) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")[:400]
+        detail = e.read().decode("utf-8", "replace")
+        try:  # the words in it, not the whole technical answer
+            said = json.loads(detail)
+            detail = str((said[0] if isinstance(said, list) else said)["error"]["message"])
+        except (ValueError, KeyError, IndexError, TypeError):
+            pass
+        detail = detail[:200].rstrip(" .")
         raise NetError(f"HTTP {e.code}: {detail}", e.code) from None
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
         raise NetError(f"Connection problem ({type(e).__name__})") from None

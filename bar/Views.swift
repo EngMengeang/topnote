@@ -4,6 +4,20 @@ import SwiftUI
 // SwiftUI needs Xcode for its own way of keeping small state; this works without it.
 final class Flag: ObservableObject { @Published var on = false }
 
+extension View {
+    // Tests press a button by its name, wherever it is.
+    func spot(_ name: String) -> some View {
+        #if UITEST
+        return background(GeometryReader { me in Color.clear.onAppear { spots[name] = me.frame(in: .global) }.onDisappear { spots[name] = nil }.onChange(of: me.frame(in: .global)) { spots[name] = me.frame(in: .global) } })
+        #else
+        return self
+        #endif
+    }
+}
+#if UITEST
+var spots: [String: CGRect] = [:]
+#endif
+
 // Drag it to move the bar. A click without dragging runs `clicked`.
 struct DragArea: NSViewRepresentable {
     var clicked: () -> Void = {}
@@ -197,17 +211,18 @@ struct Sheet: View {
         GeometryReader { all in
         let side = model.sideWidth(in: all.size.width - (model.full ? 42 * z : 0))
         HStack(spacing: 0) {
-            Color.clear.frame(width: model.full ? 42 * z : 0).background(DragArea(moved: moved))  // for the logo
-            Writing(model: model, moved: moved)
-            Color(Theme.edge).frame(width: model.listHidden ? 0 : 1)
-                .overlay { if !model.listHidden { Grip(model: model, width: side, all: all.size.width).frame(width: 18).offset(x: 3) } }
-                .zIndex(1)
+            Color(model.listHidden ? .clear : Theme.side).frame(width: model.full ? 42 * z : 0).background(DragArea(moved: moved))  // for the logo
             Shelf(model: model, moved: moved).frame(width: side)
-                .frame(width: model.listHidden ? 0 : side, alignment: .leading).clipped()
+                .frame(width: model.listHidden ? 0 : side, alignment: .trailing).clipped()
                 .disabled(model.listHidden).allowsHitTesting(!model.listHidden).accessibilityHidden(model.listHidden)
+            Color(Theme.edge).frame(width: model.listHidden ? 0 : 1)
+                .overlay { if !model.listHidden { Grip(model: model, width: side, all: all.size.width).frame(width: 18).offset(x: -3) } }
+                .zIndex(1)
+            Writing(model: model, moved: moved)
         }
         .animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.28), value: model.listHidden)
         }
+        .overlay { ZStack { if model.finding { Finder(model: model).transition(.opacity) } }.animation(.easeOut(duration: 0.12), value: model.finding) }
         .background(Color(Theme.sheet))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color(Theme.edge)))
@@ -221,11 +236,8 @@ struct Grip: View {
     @StateObject private var hover = Flag()
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(Color(Theme.good)).frame(width: 3).opacity(hover.on ? 1 : 0)  // ready to be pulled
-            Capsule().fill(Color(hover.on ? Theme.good : Theme.soft).opacity(hover.on ? 1 : 0.35)).frame(width: hover.on ? 7 : 4, height: hover.on ? 52 : 32)
-        }
-            .offset(x: -3)
+        Rectangle().fill(Color(Theme.soft)).frame(width: 3).opacity(hover.on ? 0.4 : 0)  // ready to be pulled
+            .offset(x: 3)
             .animation(.easeOut(duration: 0.14), value: hover.on)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(Pull(model: model, width: width, all: all, lit: { hover.on = $0 }))
@@ -267,7 +279,7 @@ struct Grip: View {
                 guard let from, let now else { return }
                 NSCursor.resizeLeftRight.set()
                 let model = now.model
-                model.side = (from.width + from.x - event.locationInWindow.x) / model.zoom
+                model.side = (from.width + event.locationInWindow.x - from.x) / model.zoom
                 model.side = (model.sideWidth(in: now.all - (model.full ? 42 * model.zoom : 0)) / model.zoom).rounded()  // never further than you can see
             }
             override func mouseUp(with event: NSEvent) {
@@ -329,7 +341,7 @@ struct Backdrop: View {
     }
 }
 
-// Above other windows, behind them, or hidden: always in reach at the top left.
+// Above other windows, behind them, or hidden: always in reach under your notes.
 struct Places: View {
     @ObservedObject var model: Model
     @ObservedObject var style: Style
@@ -342,7 +354,6 @@ struct Places: View {
         }
         .padding(2 * z)
         .background(RoundedRectangle(cornerRadius: 8 * z).fill(Color(Theme.hover)))
-        .padding(.leading, -3 * z)
         .animation(.smooth(duration: 0.2), value: style.small)
     }
 
@@ -355,11 +366,11 @@ struct Places: View {
             }
             .foregroundStyle(Color(on ? Theme.ink : Theme.soft))
             .padding(.horizontal, 7 * z).frame(minWidth: 27 * z).frame(height: 22 * z)
-            .background(RoundedRectangle(cornerRadius: 6 * z).fill(on ? Color(Theme.picked) : .clear)
+            .background(RoundedRectangle(cornerRadius: 6 * z).fill(on ? Color(Theme.raised) : .clear)
                 .shadow(color: .black.opacity(on ? 0.12 : 0), radius: 1.5, y: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(help).accessibilityLabel(help).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.plain).help(help).accessibilityLabel(help).spot(help).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -370,9 +381,12 @@ struct Writing: View {
     var body: some View {
         let z = model.zoom
         VStack(spacing: 0) {
-            heading.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(EdgeInsets(top: 14 * z, leading: 36 * z, bottom: 12 * z, trailing: 28 * z))
-                .background(DragArea(moved: moved))
+            bar.padding(EdgeInsets(top: 8 * z, leading: 14 * z, bottom: 0, trailing: 10 * z)).background(DragArea(moved: moved))
+            GeometryReader { all in
+                title.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, model.settings || model.help ? 36 * z : Page.gutter(all.size.width, z))
+                    .background(GeometryReader { me in Color.clear.onAppear { model.titleHeight = me.size.height }.onChange(of: me.size.height) { model.titleHeight = me.size.height } })
+            }
+            .frame(height: model.titleHeight).padding(.top, 10 * z).padding(.bottom, 8 * z).background(DragArea(moved: moved))
             PageHolder(page: model.page)
                 .overlay(alignment: .topLeading) { if model.empty && model.current == nil { hint } }
                 .overlay(alignment: .topLeading) { if !model.slash.isEmpty { menu } }
@@ -386,53 +400,90 @@ struct Writing: View {
                 .clipped()
             footer
         }
-        .background { Backdrop(style: model.style).padding(.leading, model.full ? -42 * z : 0) }
+        .background { Backdrop(style: model.style).padding(.leading, model.full && model.listHidden ? -42 * z : 0) }
     }
 
-    private var heading: some View {
+    // Where you are, and what you can do with this page.
+    private var bar: some View {
         let z = model.zoom
-        return VStack(alignment: .leading, spacing: 8 * z) {
-            HStack(spacing: 6 * z) {
-                Places(model: model, style: model.style).fixedSize().padding(.trailing, 5 * z)
-                Group {
-                if model.settings {
-                    Text("TopNote").foregroundStyle(Color(Theme.soft)).fontWeight(.medium)
-                } else if let note = model.note {
-                    RoundedRectangle(cornerRadius: 1.5).fill(Color(note.color)).frame(width: 4 * z, height: 12 * z)
-                    Text(note.topic).foregroundStyle(Color(note.color)).fontWeight(.semibold)
-                    Text(note.when.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())).foregroundStyle(Color(Theme.soft))
-                }
-                }
-                .allowsHitTesting(false)
-                if model.note == nil && !model.settings { place }
-                if !model.listHidden && !model.settings {
-                    Spacer(minLength: 4 * z)
-                    videos.padding(.trailing, -14 * z)
-                }
-                if model.listHidden {
-                    Spacer(minLength: 8 * z)
-                    HStack(spacing: 2 * z) {
-                        if !model.settings { videos }
-                        Tool(symbol: "square.and.pencil", name: "New note (⌘N)", z: z) { model.write() }.disabled(model.working != nil)
-                        Tools(model: model)
-                    }
-                    .padding(.trailing, -20 * z)  // the same place as when the list is there
-                    .transition(.opacity)
-                }
+        return HStack(spacing: 2 * z) {
+            if model.listHidden {
+                Tool(symbol: "sidebar.left", name: "Show your notes (⌘\\)", z: z) { model.toggleList() }
+                Tool(symbol: "square.and.pencil", name: "New note (⌘N)", z: z) { model.write() }.disabled(model.working != nil).padding(.trailing, 4 * z)
             }
-            .font(.system(size: 12 * z)).lineLimit(1)
+            if model.settings {
+                Text("TopNote").foregroundStyle(Color(Theme.soft)).allowsHitTesting(false)
+            } else if let note = model.note {
+                HStack(spacing: 6 * z) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color(note.color)).frame(width: 4 * z, height: 12 * z)
+                    Text(note.topic).foregroundStyle(Color(Theme.soft)).layoutPriority(1)
+                    Text("/").foregroundStyle(Color(Theme.soft).opacity(0.5))
+                    Text(note.title).foregroundStyle(Color(Theme.ink))
+                }
+                .allowsHitTesting(false).padding(.leading, 4 * z)
+            } else { place.padding(.leading, 4 * z) }
+            Spacer(minLength: 8 * z)
+            if !model.settings {
+                Tool(symbol: "flowchart", name: "Draw a pipeline", z: z) { model.draw() }.disabled(model.working != nil || model.sketch != nil)
+                Tool(symbol: "play.rectangle", name: "Find videos about this note", z: z) { model.suggest() }
+                    .disabled(model.working != nil || model.empty).opacity(model.empty ? 0.4 : 1)
+                if let note = model.note {
+                    Tool(symbol: note.star ? "star.fill" : "star", name: note.star ? "Remove from Favorites" : "Add to Favorites", z: z, color: note.star ? rgb(0xe0a100) : nil) { model.setStar(note) }
+                }
+                more
+            }
+            Tool(symbol: model.full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                 name: model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)", z: z) { model.fill() }
+            Tool(symbol: "xmark", name: "Close (Esc)", z: z) { model.close() }
+        }
+        .font(.system(size: 13 * z)).lineLimit(1).frame(height: 28 * z)
+    }
+
+    private var more: some View {
+        let style = model.style
+        return Dots(name: "More about this page", z: model.zoom) {
+            Picker("Letters", selection: Binding(get: { style.letters }, set: { style.letters = $0 })) {
+                Text("Simple letters").tag(Letters.clean)
+                Text("Book letters").tag(Letters.book)
+                Text("Typed letters").tag(Letters.typewriter)
+            }
+            .pickerStyle(.inline).labelsHidden()
+            Button { model.showSettings(true); model.gallery = true } label: { Label("Colour, paper, letters…", systemImage: "paintpalette") }
+            Divider()
+            if let note = model.note { NoteMenu(model: model, note: note, rename: { model.renameTitle() }, delete: false) }
+            else { Button { model.renameTitle() } label: { Label("Rename", systemImage: "pencil") } }
+            Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.page.string, forType: .string); model.status = "Copied" } label: { Label("Copy the text", systemImage: "doc.on.doc") }
+            Divider()
+            if let note = model.note {
+                Button { model.makePDF() } label: { Label(note.hasPDF ? "Open the PDF" : "Make a PDF", systemImage: "doc.richtext") }
+                Button(role: .destructive) { model.askToDelete(note.key) } label: { Label("Delete…", systemImage: "trash") }
+            } else {
+                Button { model.organize() } label: { Label("Organize", systemImage: "sparkles") }.disabled(model.empty)
+                Button(role: .destructive) { model.askToThrowAway() } label: { Label("Throw away…", systemImage: "trash") }.disabled(model.empty)
+            }
+        }
+        .disabled(model.working != nil)
+    }
+
+    private var title: some View {
+        let z = model.zoom, letters = model.style.letters.title
+        return VStack(alignment: .leading, spacing: 3 * z) {
             if model.renaming != nil && model.onPage {
                 NameField(model: model, big: true)
             } else {
                 Text(model.gallery ? "All looks" : model.settings ? "Settings" : model.note?.title ?? model.draftName ?? (model.into != nil ? "Untitled" : Date().formatted(.dateTime.weekday(.wide).day().month(.wide))))
-                    .font(.system(size: 25 * z, weight: .semibold, design: .serif))
+                    .font(.system(size: 27 * z, weight: .bold, design: letters))
                     .foregroundStyle(Color(Theme.ink))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Color(Theme.hover)).opacity(overTitle.on && !model.settings ? 1 : 0).padding(.horizontal, -7 * z).padding(.vertical, -2 * z))
                     .overlay { if !model.settings { DragArea(clicked: { model.renameTitle() }, moved: moved).help("Click to rename") } }  // it can still be dragged
                     .onHover { overTitle.on = $0; if !model.settings { ($0 ? NSCursor.iBeam : .arrow).set() } }
-                    .accessibilityAction(named: "Rename") { model.renameTitle() }
+                    .accessibilityAction(named: "Rename") { model.renameTitle() }.spot("title")
+            }
+            if let note = model.note, !model.settings {
+                Label(note.when.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()), systemImage: "clock")
+                    .font(.system(size: 11.5 * z)).foregroundStyle(Color(Theme.soft)).lineLimit(1).allowsHitTesting(false)
             }
         }
     }
@@ -460,23 +511,15 @@ struct Writing: View {
         .help("Choose a folder for this note, or let TopNote choose").accessibilityLabel("Folder for this note: \(model.into ?? "automatic")")
     }
 
-    private var videos: some View {
-        HStack(spacing: 2 * model.zoom) {
-            Tool(symbol: "flowchart", name: "Draw a pipeline", z: model.zoom) { model.draw() }.disabled(model.working != nil || model.sketch != nil)
-            Tool(symbol: "play.rectangle", name: "Find videos about this note", z: model.zoom) { model.suggest() }
-                .disabled(model.working != nil || model.empty).opacity(model.empty ? 0.4 : 1)
-        }
-    }
-
     private var hint: some View {
         let z = model.zoom
-        return VStack(alignment: .leading, spacing: 0) {
+        return GeometryReader { all in VStack(alignment: .leading, spacing: 0) {
             Text("Write it messy, in Khmer or English.").frame(height: Page.rough.line * z)
             Text("TopNote sorts it into the right folder.").frame(height: Page.rough.line * z)
-            Text("Type / for logins, search and more.").frame(height: Page.rough.line * z)
+            Text("Press / for drawings, logins, search and more.").frame(height: Page.rough.line * z)
         }
         .font(Font(model.style.letters.font(Page.rough.size * z))).foregroundStyle(Color(Theme.soft).opacity(0.75))
-        .padding(.leading, 36 * z).padding(.top, 9 * z)
+        .padding(.leading, Page.gutter(all.size.width, z)).padding(.top, 9 * z) }
         .allowsHitTesting(false)
     }
 
@@ -516,7 +559,7 @@ struct Writing: View {
         let z = model.zoom
         return VStack(spacing: 12 * z) {
             ProgressView().controlSize(.small)
-            Text(model.working ?? "").font(.system(size: 18 * z, weight: .semibold, design: .serif)).foregroundStyle(Color(Theme.ink))
+            Text(model.working ?? "").font(.system(size: 18 * z, weight: .semibold)).foregroundStyle(Color(Theme.ink))
             Text(model.notice.isEmpty ? "Usually a few seconds, sometimes a minute or two.\nYou can close this. The bar will tell you when it is done." : model.notice)
                 .font(.system(size: 13 * z, weight: model.notice.isEmpty ? .regular : .semibold))
                 .foregroundStyle(Color(model.notice.isEmpty ? Theme.soft : Theme.secret))
@@ -598,139 +641,162 @@ struct Writing: View {
         .disabled(model.working != nil || model.settings)
         .opacity(model.settings ? 0 : 1)
         .padding(.leading, 36 * z).padding(.trailing, 14 * z)
-        .frame(height: 54 * z)
-        .overlay(alignment: .top) { Color(Theme.edge).frame(height: 1) }
+        .frame(height: 50 * z)
     }
 }
 
-// MARK: your notes, on the right
+// MARK: your notes, on the left
 
 struct Tool: View {
-    var symbol: String, name: String, z: CGFloat
-    var run: () -> Void
-    var body: some View {
-        Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 11 * z, weight: .semibold)).foregroundStyle(Color(Theme.soft))
-                .frame(width: 24 * z, height: 24 * z).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help(name).accessibilityLabel(name)
-    }
-}
-
-// Deletes a note or a folder, after two questions. Always there, red when you point at it.
-struct Bin: View {
-    var name: String, z: CGFloat
+    var symbol: String, name: String, z: CGFloat, color: NSColor? = nil
     var run: () -> Void
     @StateObject private var hover = Flag()
     var body: some View {
         Button(action: run) {
-            Image(systemName: "trash").font(.system(size: 11 * z, weight: .medium)).foregroundStyle(Color(hover.on ? rgb(0xd8473c) : Theme.soft)).opacity(hover.on ? 1 : 0.7)
-                .frame(width: 24 * z, height: 24 * z).contentShape(Rectangle())
+            Image(systemName: symbol).font(.system(size: 12.5 * z, weight: .medium)).foregroundStyle(Color(color ?? (hover.on ? Theme.ink : Theme.soft)))
+                .frame(width: 26 * z, height: 26 * z)
+                .background(RoundedRectangle(cornerRadius: 6 * z).fill(hover.on ? Color(Theme.hover) : .clear))
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { hover.on = $0 }.help(name).accessibilityLabel(name)
+        .buttonStyle(.plain).onHover { hover.on = $0 }.help(name).accessibilityLabel(name).spot(name)
     }
 }
 
-// The buttons at the top right, with or without the list below them.
-struct Tools: View {
-    @ObservedObject var model: Model
+// The ••• with everything you can do.
+struct Dots<Items: View>: View {
+    var name: String, z: CGFloat
+    @ViewBuilder var items: () -> Items
+    @StateObject private var hover = Flag()
     var body: some View {
-        let z = model.zoom
-        HStack(spacing: 2 * z) {
-            Tool(symbol: model.full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                 name: model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)", z: z) { model.fill() }
-            Tool(symbol: "sidebar.right", name: model.listHidden ? "Show search and notes (⌘\\)" : "Hide search and notes (⌘\\)", z: z) { model.toggleList() }
-            Tool(symbol: "gearshape", name: "Settings (⌘,)", z: z) { model.showSettings(!model.settings) }.disabled(model.working != nil)
-            Tool(symbol: "questionmark", name: "Help", z: z) { model.showSettings(false); model.endSketch(); model.help.toggle() }
-            Tool(symbol: "xmark", name: "Close (Esc)", z: z) { model.close() }
+        Menu(content: items) {
+            Image(systemName: "ellipsis").font(.system(size: 12.5 * z, weight: .medium)).foregroundStyle(Color(hover.on ? Theme.ink : Theme.soft))
+                .frame(width: 26 * z, height: 26 * z)
+                .background(RoundedRectangle(cornerRadius: 6 * z).fill(hover.on ? Color(Theme.hover) : .clear))
+                .contentShape(Rectangle())
         }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .onHover { hover.on = $0 }.help(name).accessibilityLabel(name).spot(name)
+    }
+}
+
+struct NoteMenu: View {
+    @ObservedObject var model: Model
+    var note: Note, rename: () -> Void, delete = true
+    var body: some View {
+        Button { model.setStar(note) } label: { Label(note.star ? "Remove from Favorites" : "Add to Favorites", systemImage: note.star ? "star.slash" : "star") }
+        Button(action: rename) { Label("Rename", systemImage: "pencil") }
+        if delete {
+            Divider()
+            Button(role: .destructive) { model.askToDelete(note.key) } label: { Label("Delete…", systemImage: "trash") }
+        }
+    }
+}
+
+// Search: one window over everything.
+struct Finder: View {
+    @ObservedObject var model: Model
+    @FocusState private var typing: Bool
+    var body: some View {
+        let z = model.zoom, found = model.results
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.22).contentShape(Rectangle()).onTapGesture { model.endFind() }
+            VStack(spacing: 0) {
+                HStack(spacing: 10 * z) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color(Theme.soft))
+                    TextField("Search your notes", text: $model.query)
+                        .textFieldStyle(.plain).focused($typing).foregroundStyle(Color(Theme.ink))
+                        .onSubmit { if let key = model.highlighted { model.openNote(key) } }
+                        .onKeyPress(.downArrow) { model.moveHighlight(1); return .handled }
+                        .onKeyPress(.upArrow) { model.moveHighlight(-1); return .handled }
+                    Tool(symbol: "xmark", name: "Close the search (Esc)", z: z) { model.endFind() }
+                }
+                .font(.system(size: 15 * z)).padding(.leading, 14 * z).padding(.trailing, 8 * z).frame(height: 44 * z)
+                Color(Theme.edge).frame(height: 1)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 1 * z) {
+                            if found.isEmpty {
+                                Text(model.notes.isEmpty ? "Your finished notes will be here." : "No note has all of those words. Try fewer.").font(.system(size: 13 * z)).foregroundStyle(Color(Theme.soft)).padding(10 * z)
+                            } else {
+                                Text(model.found == nil ? "Recent" : "\(found.count) found").font(.system(size: 11.5 * z, weight: .medium)).foregroundStyle(Color(Theme.soft)).padding(EdgeInsets(top: 6 * z, leading: 9 * z, bottom: 3 * z, trailing: 0))
+                            }
+                            ForEach(found) { note in
+                                Row(z: z, picked: false, lit: note.key == model.highlighted) { model.openNote(note.key) } content: { z in
+                                    HStack(spacing: 9 * z) {
+                                        Image(systemName: "doc.text").foregroundStyle(Color(note.color)).frame(width: 15 * z)
+                                        Text(note.title).fontWeight(.medium)
+                                        Spacer(minLength: 10 * z)
+                                        Text(note.topic).foregroundStyle(Color(Theme.soft)).font(.system(size: 11.5 * z))
+                                    }
+                                    .font(.system(size: 13 * z)).lineLimit(1)
+                                }
+                                .onHover { if $0 { model.highlighted = note.key } }.id(note.key)
+                            }
+                        }
+                        .padding(6 * z)
+                    }
+                    .onChange(of: model.highlighted) { if let key = model.highlighted { reader.scrollTo(key) } }
+                }
+                .frame(maxHeight: 250 * z).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: 540 * z)
+            .background(RoundedRectangle(cornerRadius: 13).fill(Color(Theme.sheet)).shadow(color: .black.opacity(0.3), radius: 24, y: 8))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color(Theme.edge)))
+            .padding(EdgeInsets(top: 44 * z, leading: 30 * z, bottom: 12 * z, trailing: 30 * z))
+        }
+        .onAppear { DispatchQueue.main.async { typing = true } }
+        .onChange(of: model.searchFocus) { DispatchQueue.main.async { typing = true } }
     }
 }
 
 struct Shelf: View {
     @ObservedObject var model: Model
     var moved: () -> Void
-    @FocusState private var searching: Bool
 
     var body: some View {
         let z = model.zoom
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2 * z) {
-                search.padding(.trailing, 4 * z)
-                    .disabled(model.working != nil).opacity(model.working == nil ? 1 : 0.55)
-                Tools(model: model)
+                Tabs(model: model, player: model.player)
+                Spacer(minLength: 2 * z)
+                Tool(symbol: "magnifyingglass", name: "Search (⌘F)", z: z) { model.searchFocus += 1 }.disabled(model.working != nil)
+                Tool(symbol: "sidebar.left", name: "Hide your notes (⌘\\)", z: z) { model.toggleList() }
             }
-            .padding(EdgeInsets(top: 12 * z, leading: 10 * z, bottom: 0, trailing: 8 * z))
+            .padding(EdgeInsets(top: 8 * z, leading: 8 * z, bottom: 4 * z, trailing: 8 * z))
             .background(DragArea(moved: moved))
-            Tabs(model: model, player: model.player).padding(EdgeInsets(top: 9 * z, leading: 10 * z, bottom: 0, trailing: 10 * z))
             if model.tab == .chat { ChatView(model: model).disabled(model.working != nil) }
             if model.tab == .youtube { TubeView(model: model, player: model.player) }
-            if model.tab == .notes {
-            VStack(alignment: .leading, spacing: 0) {
-            rough.padding(EdgeInsets(top: 8 * z, leading: 10 * z, bottom: 0, trailing: 10 * z))
-            HStack {
-                Text(model.found == nil ? "Your notes" : model.listed.isEmpty ? "Nothing found" : "\(model.listed.count) found")
-                    .font(.system(size: 12 * z, weight: .semibold)).foregroundStyle(Color(Theme.ink))
-                Spacer()
-                sort("Date", false)
-                sort("Folder", true)
+            if model.tab == .notes { list.disabled(model.working != nil).opacity(model.working == nil ? 1 : 0.55) }
+            HStack(spacing: 2 * z) {
+                Places(model: model, style: model.style).fixedSize()
+                Spacer(minLength: 0)
+                Tool(symbol: "gearshape", name: "Settings (⌘,)", z: z) { model.showSettings(!model.settings) }.disabled(model.working != nil)
+                Tool(symbol: "questionmark.circle", name: "Help", z: z) { model.showSettings(false); model.endSketch(); model.help.toggle() }
             }
-            .padding(EdgeInsets(top: 14 * z, leading: 18 * z, bottom: 4 * z, trailing: 12 * z))
-            list
-            }
-            .disabled(model.working != nil)  // the close button above still works
-            .opacity(model.working == nil ? 1 : 0.55)
-            }
+            .padding(EdgeInsets(top: 6 * z, leading: 10 * z, bottom: 8 * z, trailing: 8 * z))
+            .background(DragArea(moved: moved))
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(Theme.side))
-        .onChange(of: model.searchFocus) { DispatchQueue.main.async { searching = true } }  // it may still be opening
     }
 
-    private func sort(_ name: String, _ folders: Bool) -> some View {
-        Button { model.byFolder = folders } label: {
-            Text(name).font(.system(size: 11.5 * model.zoom, weight: model.byFolder == folders ? .semibold : .regular))
-                .foregroundStyle(Color(model.byFolder == folders ? Theme.ink : Theme.soft))
-                .padding(.horizontal, 6 * model.zoom).frame(height: 22 * model.zoom)
-                .background(RoundedRectangle(cornerRadius: 6).fill(model.byFolder == folders ? Color(Theme.hover) : .clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityLabel("Sort by \(name.lowercased())")
-        .accessibilityAddTraits(model.byFolder == folders ? .isSelected : [])
-    }
-
-    private var search: some View {
+    private func section<C: View>(_ name: String, @ViewBuilder _ more: () -> C) -> some View {
         let z = model.zoom
-        return HStack(spacing: 7 * z) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color(Theme.soft))
-            TextField("Search", text: $model.query)
-                .textFieldStyle(.plain).focused($searching).foregroundStyle(Color(Theme.ink))
-                .onSubmit { if let key = model.highlighted { model.openNote(key) } }
-                .onKeyPress(.downArrow) { model.moveHighlight(1); return .handled }
-                .onKeyPress(.upArrow) { model.moveHighlight(-1); return .handled }
-                .onKeyPress(.escape) { leave(); return .handled }
-                .onExitCommand { leave() }
-            if model.query.isEmpty { Keys(text: "⌘F", z: z) }
-            else { Tool(symbol: "xmark.circle.fill", name: "Clear search", z: z) { model.query = "" } }
+        return HStack(spacing: 0) {
+            Text(name).font(.system(size: 11.5 * z, weight: .medium)).foregroundStyle(Color(Theme.soft))
+            Spacer(minLength: 0)
+            more()
         }
-        .font(.system(size: 13 * z))
-        .padding(.leading, 9 * z).padding(.trailing, model.query.isEmpty ? 9 * z : 2 * z)
-        .frame(height: 32 * z)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color(Theme.sheet)))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(searching ? Theme.soft : Theme.edge), lineWidth: searching ? 1.5 : 1))
-    }
-
-    private func leave() {
-        if model.query.isEmpty { model.focusPage() } else { model.query = "" }
+        .padding(.leading, 8 * z).padding(.top, 9 * z).frame(minHeight: 30 * z)
     }
 
     // The one rough note. It is always here, so "New" and "carry on" are the same place.
     private var rough: some View {
         let first = model.draftStart
         return Row(z: model.zoom, picked: model.current == nil && !(model.byFolder && model.untitled), lit: false) { model.write() } content: { z in
-            HStack(spacing: 9 * z) {
-                Image(systemName: "square.and.pencil").font(.system(size: 13 * z, weight: .medium)).frame(width: 16 * z)
-                VStack(alignment: .leading, spacing: 2 * z) {
+            HStack(spacing: 8 * z) {
+                Image(systemName: "square.and.pencil").font(.system(size: 12.5 * z, weight: .medium)).foregroundStyle(Color(Theme.soft)).frame(width: 16 * z)
+                VStack(alignment: .leading, spacing: 1 * z) {
                     Text((first == nil ? "New note" : "Rough note") + (model.into.map { " in \($0)" } ?? "")).font(.system(size: 13 * z, weight: .medium))
                     if let first = first { Text(first).font(.system(size: 11.5 * z)).foregroundStyle(Color(Theme.soft)) }
                 }
@@ -741,93 +807,92 @@ struct Shelf: View {
         }
     }
 
+    // Like a book of contents: where you were last, your favorites, then everything.
     private var list: some View {
-        let z = model.zoom
-        return GeometryReader { all in ScrollViewReader { reader in
+        let z = model.zoom, stars = model.notes.filter(\.star)
+        return GeometryReader { all in
             ScrollView {
-                VStack(alignment: .leading, spacing: 2 * z) {
-                    ForEach(model.groups, id: \.name) { group in
-                        if model.byFolder {
-                            Folder(name: group.name, color: group.notes[0].color, model: model).padding(.top, 5 * z)
-                        } else {
-                            Text(group.name).font(.system(size: 11.5 * z, weight: .medium)).foregroundStyle(Color(Theme.soft))
-                                .padding(EdgeInsets(top: 9 * z, leading: 8 * z, bottom: 2 * z, trailing: 8 * z))
+                VStack(alignment: .leading, spacing: 1 * z) {
+                    rough
+                    if model.byFolder && model.notes.count > 5 {
+                        section("Recent") {}
+                        ForEach(model.notes.prefix(4)) { note in row(note, "recent:") }
+                    }
+                    if !stars.isEmpty {
+                        section("Favorites") {}
+                        ForEach(stars) { note in row(note, "star:") }
+                    }
+                    section("Notes") {
+                        Dots(name: "Sort your notes", z: z) {
+                            Picker("Sort", selection: $model.byFolder) { Text("By folder").tag(true); Text("By date").tag(false) }.pickerStyle(.inline).labelsHidden()
                         }
+                    }
+                    ForEach(model.groups, id: \.name) { group in
+                        if model.byFolder { Folder(name: group.name, color: group.notes[0].color, model: model) } else { section(group.name) {} }
                         if model.byFolder && model.into == group.name && model.untitled {
-                            named("draft", model.draftName ?? "Untitled", picked: model.current == nil, lit: false) { model.write() } content: { z in
-                                VStack(alignment: .leading, spacing: 4 * z) {
-                                    Text(model.draftName ?? "Untitled").font(.system(size: 13 * z, weight: .medium)).lineLimit(2)
-                                    Text(model.draftStart ?? "New, nothing written yet")
-                                        .font(.system(size: 11.5 * z)).foregroundStyle(Color(Theme.soft)).lineLimit(1)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            named("draft", model.draftName ?? "Untitled", picked: model.current == nil) { model.write() } content: { z in
+                                line(model.draftName ?? "Untitled", "square.and.pencil", Theme.soft, deep: true, z)
                             }
                         }
-                        ForEach(group.notes) { note in
-                            named("note:" + note.key, note.title, picked: note.key == model.current, lit: model.found != nil && note.key == model.highlighted) {
-                                model.openNote(note.key)
-                            } content: { z in title(note, z) }
-                            .id(note.key)
-                        }
+                        if !model.byFolder || !model.folded.contains(group.name) { ForEach(group.notes) { note in row(note, "") } }
                     }
                     if model.notes.isEmpty {
                         Text("Finished notes appear here, sorted into folders for you.")
                             .font(.system(size: 12.5 * z)).foregroundStyle(Color(Theme.soft)).lineSpacing(3).padding(8 * z)
-                    } else if model.listed.isEmpty {
-                        Text("No note has all of those words. Try fewer.")
-                            .font(.system(size: 12.5 * z)).foregroundStyle(Color(Theme.soft)).padding(8 * z)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(EdgeInsets(top: 0, leading: 10 * z, bottom: 12 * z, trailing: 10 * z))
+                .padding(EdgeInsets(top: 2 * z, leading: 8 * z, bottom: 12 * z, trailing: 8 * z))
                 .frame(minHeight: all.size.height, alignment: .top)
                 .contentShape(Rectangle()).onTapGesture { model.endRename(); model.into = nil }  // a click beside the folders: automatic again
             }
-            .onChange(of: model.highlighted) { if let key = model.highlighted { reader.scrollTo(key) } }
-        } }
+        }
+    }
+
+    private func row(_ note: Note, _ from: String) -> some View {
+        named("note:" + note.key, note.title, picked: note.key == model.current, renames: from.isEmpty) { model.openNote(note.key) } content: { z in
+            line(note.title, "doc.text", note.color, deep: model.byFolder && from.isEmpty, z)
+        }
+        .id(from + note.key)
+        .help("\(note.title)\n\(note.topic), \(note.when.formatted(.dateTime.day().month().year().hour().minute()))")
+    }
+
+    private func line(_ text: String, _ symbol: String, _ color: NSColor, deep: Bool, _ z: CGFloat) -> some View {
+        HStack(spacing: 8 * z) {
+            Image(systemName: symbol).font(.system(size: 12 * z, weight: .medium)).foregroundStyle(Color(color)).frame(width: 16 * z)
+            Text(text).font(.system(size: 13 * z, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, deep ? 20 * z : 0)
     }
 
     // A row you can rename: double-click it, or right-click it.
     @ViewBuilder
-    private func named<C: View>(_ what: String, _ name: String, picked: Bool, lit: Bool, run: @escaping () -> Void, @ViewBuilder content: @escaping (CGFloat) -> C) -> some View {
+    private func named<C: View>(_ what: String, _ name: String, picked: Bool, renames: Bool = true, run: @escaping () -> Void, @ViewBuilder content: @escaping (CGFloat) -> C) -> some View {
         let note = model.notes.first { "note:" + $0.key == what }
-        if model.renaming == what && !model.onPage {
-            NameField(model: model).padding(.vertical, 3 * model.zoom)
+        if model.renaming == what && !model.onPage && renames {
+            NameField(model: model).padding(.vertical, 1 * model.zoom)
         } else {
-            Row(z: model.zoom, picked: picked, lit: lit) { if Panel.clicks == 2 { model.rename(what, name) } else { run() } } content: { z in content(z) }
-                .contextMenu {
-                    Button("Rename") { model.rename(what, name) }
-                    if let note { Button("Delete…") { model.askToDelete(note.key) } }
-                    if let note { Button("Delete the folder “\(note.topic)”…") { model.askToDelete(folder: note.topic) } }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if let note { Bin(name: "Delete “\(note.title)”", z: model.zoom) { model.askToDelete(note.key) }.padding(4 * model.zoom) }
-                }
-                .accessibilityAction(named: "Rename") { model.rename(what, name) }
-        }
-    }
-
-    private func tab(_ color: NSColor) -> some View {
-        RoundedRectangle(cornerRadius: 1.5).fill(Color(color)).frame(width: 4 * model.zoom, height: 11 * model.zoom)
-    }
-
-    private func title(_ note: Note, _ z: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 4 * z) {
-            Text(note.title).font(.system(size: 13 * z, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true).padding(.trailing, 20 * z)  // for the bin
-            HStack(spacing: 5 * z) {
-                if !model.byFolder {
-                    tab(note.color)
-                    Text(note.topic).lineLimit(1)
-                    Spacer(minLength: 4 * z)
-                }
-                Text(Model.period(note.when) == "Today" ? note.when.formatted(.dateTime.hour().minute()) : note.when.formatted(.dateTime.day().month()))
-                    .fixedSize()
+            Hovering { over in
+                Row(z: model.zoom, picked: picked, lit: false) { if Panel.clicks == 2 { model.rename(what, name) } else { run() } } content: { z in content(z).padding(.trailing, over && note != nil ? 20 * z : 0) }
+                    .contextMenu {
+                        if let note { NoteMenu(model: model, note: note, rename: { model.rename(what, name) }) }
+                        else { Button("Rename") { model.rename(what, name) } }
+                    }
+                    .overlay(alignment: .trailing) {
+                        if let note { Dots(name: "More about “\(note.title)”", z: model.zoom) { NoteMenu(model: model, note: note, rename: { model.rename(what, name) }) }.padding(.trailing, 3 * model.zoom).opacity(over ? 1 : 0) }
+                    }
+                    .accessibilityAction(named: "Rename") { model.rename(what, name) }.spot(what)
             }
-            .font(.system(size: 11.5 * z)).foregroundStyle(Color(Theme.soft))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+// Knows if the pointer is on it.
+struct Hovering<C: View>: View {
+    @ViewBuilder var content: (Bool) -> C
+    @StateObject private var hover = Flag()
+    var body: some View { content(hover.on).onHover { hover.on = $0 } }
 }
 
 // The box for a new name.
@@ -839,8 +904,8 @@ struct NameField: View {
     var body: some View {
         let z = model.zoom
         TextField("Name", text: $model.newName).textFieldStyle(.plain).focused($typing)
-            .font(big ? .system(size: 25 * z, weight: .semibold, design: .serif) : .system(size: 13 * z, weight: .medium)).foregroundStyle(Color(Theme.ink))
-            .padding(.horizontal, 9 * z).frame(height: (big ? 38 : 30) * z)
+            .font(big ? .system(size: 27 * z, weight: .bold, design: model.style.letters.title) : .system(size: 13 * z, weight: .medium)).foregroundStyle(Color(Theme.ink))
+            .padding(.horizontal, 9 * z).frame(height: (big ? 38 : 28) * z)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color(Theme.sheet)))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(Theme.good), lineWidth: 1.5))
             .padding(.leading, big ? -9 * z : 0)  // the words stay where they were
@@ -852,38 +917,43 @@ struct NameField: View {
     }
 }
 
-// A folder in the list. Click it, and the next note goes there.
+// A folder in the list. A click opens or closes it; the + starts a note in it.
 struct Folder: View {
     var name: String, color: NSColor
     @ObservedObject var model: Model
-    @StateObject private var hover = Flag()
 
     var body: some View {
-        let z = model.zoom, on = model.into == name
+        let z = model.zoom, open = !model.folded.contains(name)
         if model.renaming == "folder:" + name { NameField(model: model) } else {
-        HStack(spacing: 0) {
-            Button {
-                if Panel.clicks == 2 { model.rename("folder:" + name, name) } else { model.endRename(); model.into = on ? nil : name }
-            } label: {
-                HStack(spacing: 6 * z) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(Color(color)).frame(width: 4 * z, height: 11 * z)
-                    Text(name).font(.system(size: 11.5 * z, weight: on ? .semibold : .medium)).foregroundStyle(Color(on ? Theme.ink : Theme.soft)).lineLimit(1)
-                    Spacer(minLength: 0)
+            Hovering { over in
+                HStack(spacing: 0) {
+                    Button {
+                        model.fold(name)  // the first of two clicks has closed it: this opens it again
+                        if Panel.clicks == 2 { model.rename("folder:" + name, name) } else { model.endRename() }
+                    } label: {
+                        HStack(spacing: 7 * z) {
+                            Image(systemName: "chevron.right").font(.system(size: 8.5 * z, weight: .bold)).foregroundStyle(Color(Theme.soft)).rotationEffect(.degrees(open ? 90 : 0)).frame(width: 9 * z)
+                            Image(systemName: "folder").font(.system(size: 12 * z, weight: .medium)).foregroundStyle(Color(color))
+                            Text(name).font(.system(size: 13 * z, weight: .medium)).foregroundStyle(Color(Theme.ink)).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.leading, 8 * z).frame(height: 28 * z).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Open or close \(name). Double-click to rename.").accessibilityLabel("Folder \(name)").spot("Folder \(name)").accessibilityValue(open ? "open" : "closed")
+                    Dots(name: "More about the folder \(name)", z: z) { items }.opacity(over ? 1 : 0)
+                    Tool(symbol: "plus", name: "New note in \(name)", z: z) { model.write(in: name) }.padding(.trailing, 3 * z).opacity(over ? 1 : 0.5)
                 }
-                .padding(.horizontal, 8 * z).frame(height: 26 * z).contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 7).fill(over ? Color(Theme.hover) : .clear))
+                .contextMenu { items }
             }
-            .buttonStyle(.plain).help("Put the next note in \(name). Double-click to rename.").accessibilityAddTraits(on ? .isSelected : [])
-            Tool(symbol: "plus", name: "New note in \(name)", z: z) { model.write(in: name) }.opacity(on || hover.on ? 1 : 0.45)
-            Bin(name: "Delete the folder “\(name)”", z: z) { model.askToDelete(folder: name) }.padding(.trailing, 4 * z)
         }
-        .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color(Theme.picked) : hover.on ? Color(Theme.hover) : .clear))
-        .onHover { hover.on = $0 }
-        .contextMenu {
-            Button("New note here") { model.write(in: name) }
-            Button("Rename") { model.rename("folder:" + name, name) }
-            Button("Delete…") { model.askToDelete(folder: name) }
-        }
-        }
+    }
+
+    @ViewBuilder private var items: some View {
+        Button { model.write(in: name) } label: { Label("New note here", systemImage: "plus") }
+        Button { model.rename("folder:" + name, name) } label: { Label("Rename", systemImage: "pencil") }
+        Divider()
+        Button(role: .destructive) { model.askToDelete(folder: name) } label: { Label("Delete the folder…", systemImage: "trash") }
     }
 }
 
@@ -895,12 +965,10 @@ struct Row<Content: View>: View {
     var body: some View {
         Button(action: run) {
             content(z).foregroundStyle(Color(Theme.ink))
-                .padding(.horizontal, 9 * z).padding(.vertical, 8 * z)
-                .background(RoundedRectangle(cornerRadius: 9).fill(picked ? Color(Theme.picked) : hover.on || lit ? Color(Theme.hover) : .clear)
-                    .shadow(color: .black.opacity(picked ? 0.1 : 0), radius: 2, y: 1))
+                .padding(.horizontal, 8 * z).padding(.vertical, 6 * z)
+                .background(RoundedRectangle(cornerRadius: 7).fill(picked ? Color(Theme.picked) : hover.on || lit ? Color(Theme.hover) : .clear))
                 .animation(.easeOut(duration: 0.14), value: hover.on)
                 .animation(.easeOut(duration: 0.18), value: picked)
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(Theme.soft).opacity(lit ? 0.7 : 0), lineWidth: 1.5))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hover.on = $0 }
@@ -912,19 +980,19 @@ struct Row<Content: View>: View {
 
 struct Help: View {
     @ObservedObject var model: Model
-    private let keys = [("Open or close", "⌥ Space"), ("Organize, or make the PDF", "⌘ Return"), ("Rough note", "⌘N"), ("Search", "⌘F"), ("Notes, Chat, YouTube", "⌘1  ⌘2  ⌘3"), ("Hide or show search and notes", "⌘ \\"), ("Full screen", "⌃⌘F"),
+    private let keys = [("Open or close", "⌥ Space"), ("Organize, or make the PDF", "⌘ Return"), ("Rough note", "⌘N"), ("Search", "⌘F"), ("Home, Chat, YouTube", "⌘1  ⌘2  ⌘3"), ("Hide or show your notes", "⌘ \\"), ("Full screen", "⌃⌘F"),
                         ("Settings", "⌘,"), ("Text size", "⌘+   ⌘−   ⌘0"), ("Close", "Esc")]
     var body: some View {
         let z = model.zoom
         ScrollView {
             VStack(alignment: .leading, spacing: 8 * z) {
                 HStack {
-                    Text("Shortcuts").font(.system(size: 15 * z, weight: .semibold, design: .serif))
+                    Text("Shortcuts").font(.system(size: 15 * z, weight: .semibold))
                     Spacer()
                     Button("Done") { model.help = false; model.focusPage() }.buttonStyle(Push(kind: .main, z: z))
                 }
                 ForEach(keys, id: \.0) { line($0.0, $0.1, z) }
-                Text("Type at the start of a line").font(.system(size: 15 * z, weight: .semibold, design: .serif)).padding(.top, 10 * z)
+                Text("Type at the start of a line").font(.system(size: 15 * z, weight: .semibold)).padding(.top, 10 * z)
                 ForEach(draftCommands) { line($0.detail, $0.name, z) }
             }
             .foregroundStyle(Color(Theme.ink))

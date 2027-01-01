@@ -27,7 +27,7 @@ struct Paper {
     }
 
     static let all = [
-        Paper("White", [0xffffff, 0xf2f4f8, 0xdfe6f2, 0xe2e5ec], [0x1d1f26, 0x16181e, 0x2b303c, 0x2c303a], spot: pair(rgb(0xffffff), rgb(0x1d1f26))),
+        Paper("White", [0xffffff, 0xf9f8f7, 0xe9e7e3, 0xeceae7], [0x191919, 0x202020, 0x2e2d2c, 0x2f2e2d], spot: pair(rgb(0xffffff), rgb(0x191919))),
         Paper("Cream", [0xfdf8ec, 0xf5eedc, 0xe8dcbd, 0xe8dfca], [0x24211b, 0x1c1914, 0x393329, 0x38332a]),
         Paper("Rose", [0xfff6f6, 0xf9eaeb, 0xf0d3d6, 0xefdcde], [0x261e21, 0x1e1719, 0x3c2d32, 0x3a2d31]),
         Paper("Mint", [0xf3faf5, 0xe6f2ea, 0xcbe3d3, 0xd7e6dc], [0x1b2420, 0x151c18, 0x2a3931, 0x29362f]),
@@ -51,11 +51,12 @@ enum Theme {
     static var side: NSColor { paper.side }
     static var rule: NSColor { paper.rule }  // lines on the rough page
     static var edge: NSColor { paper.edge }
-    static let ink = pair(rgb(0x1a1d29), rgb(0xeceef4))
-    static let soft = pair(rgb(0x5b6172), rgb(0xa2a8b8))  // second-level text
-    static let hover = pair(rgb(0x1a1d29, 0.06), rgb(0xffffff, 0.07))
-    static let picked = pair(rgb(0xffffff), rgb(0xffffff, 0.12))
-    static let onInk = pair(rgb(0xffffff), rgb(0x1d1f26))  // words on a dark button
+    static let ink = pair(rgb(0x2c2b29), rgb(0xe9e7e4))
+    static let soft = pair(rgb(0x6b6863), rgb(0xa5a29d))  // second-level text
+    static let hover = pair(rgb(0x37352f, 0.055), rgb(0xffffff, 0.06))
+    static let picked = pair(rgb(0x37352f, 0.095), rgb(0xffffff, 0.11))
+    static let raised = pair(rgb(0xffffff), rgb(0xffffff, 0.12))  // the chosen one of a few, side by side
+    static let onInk = pair(rgb(0xffffff), rgb(0x1f1e1d))  // words on a dark button
     static let secret = pair(rgb(0x8a5800), rgb(0xf0c26a))
     static let good = pair(rgb(0x1a7f4b), rgb(0x5fd39a))
     static let secretFill = pair(rgb(0xfff1d6), rgb(0x3b2f17))
