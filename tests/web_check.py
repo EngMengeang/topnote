@@ -278,8 +278,11 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     settle()
     check("saving it again makes no second login", "Account 2" not in (app.store.notes / "Work" / "Big plan" / "Big plan.txt").read_text(encoding="utf-8"))
     js("$('go').click()")
-    shown = until("!$('box').hidden", 20)
-    settle()  # the file is opened a moment after the message
+    shown = until("!$('box').hidden", 40)  # a busy computer needs time to start Chrome
+    settle()
+    end = time.monotonic() + 8
+    while time.monotonic() < end and not opened:  # the file is opened a moment after the message
+        time.sleep(.05)
     check("a PDF is made and opened", shown and opened and opened[0].endswith("Big plan v1.pdf"))
     check("then the button says Open PDF", js("return $('go').textContent.startsWith('Open PDF')"))
     made = len(opened)
@@ -522,7 +525,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     check("the eraser takes a whole line", inner("strokes.size") == 2)
     inner("$('undo').click()")
     check("Undo brings it back", inner("strokes.size") == 3)
-    check("the paper does not jump when you change tools", inner("['pen', 'eraser', 'marker'].map(t => { mine.tool = t; tools(); return $('paper').getBoundingClientRect().top }).join()").count("53") == 3)
+    check("the paper does not jump when you change tools", inner("['pen', 'eraser', 'marker'].map(t => { mine.tool = t; tools(); return $('paper').getBoundingClientRect().top }).every((t, i, all) => t === all[0])"))
     name = js("return S.ink.p.pen")
     end = time.monotonic() + 4
     while time.monotonic() < end and len(app.pens.page(name).strokes) != 3:
