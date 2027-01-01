@@ -14,7 +14,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("TopNote")]
 [assembly: System.Reflection.AssemblyProduct("TopNote")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 
 static class Program
 {
@@ -166,7 +166,14 @@ class Window : Form
     Process engine;
     bool closing, shown;
     string trouble;
-    FormWindowState before;
+    FormWindowState before, last;
+    NotifyIcon tray;
+    double zoom = 1;
+
+    // Ctrl+Shift+Space opens TopNote from any program, and hides it again.
+    [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterHotKey(IntPtr window, int id, uint with, uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 
     public Window(EventWaitHandle call, EventWaitHandle here)
     {
@@ -183,6 +190,47 @@ class Window : Form
         Controls.Add(view);
         ThreadPool.RegisterWaitForSingleObject(call, (a, b) => { try { BeginInvoke((Action)ComeUp); } catch (InvalidOperationException) { } }, null, -1, false);
         Load += (a, b) => Start();
+        Resize += (a, b) => { if (WindowState != FormWindowState.Minimized) last = WindowState; };
+        tray = new NotifyIcon { Text = "TopNote (Ctrl+Shift+Space)", Icon = new Icon(Icon, SystemInformation.SmallIconSize), Visible = true, ContextMenuStrip = new ContextMenuStrip() };
+        tray.ContextMenuStrip.Items.Add("Open TopNote", null, (a, b) => ComeUp());
+        tray.ContextMenuStrip.Items.Add("New note", null, (a, b) => { ComeUp(); if (shown) view.CoreWebView2.ExecuteScriptAsync("S.busy||fresh()"); });
+        tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
+        tray.ContextMenuStrip.Items.Add("Quit TopNote", null, (a, b) => Close());
+        tray.MouseClick += (a, e) => { if (e.Button == MouseButtons.Left) ComeUp(); };
+        tray.BalloonTipClicked += (a, b) => ComeUp();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        bool got = RegisterHotKey(Handle, 1, 0x4000 | 0x2 | 0x4, 0x20);  // another program may have it: then only the icon opens TopNote
+        Step(got ? "hotkey" : "no hotkey");
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        UnregisterHotKey(Handle, 1);
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x312 && !closing) { if (Visible && GetForegroundWindow() == Handle) PutAway(); else ComeUp(); }
+        base.WndProc(ref m);
+    }
+
+    async void PutAway()  // hidden, still open: the icon beside the clock brings it back
+    {
+        if (!shown || closing) return;
+        try { await view.CoreWebView2.ExecuteScriptAsync("save(true)"); } catch (Exception) { }
+        if (!closing) Hide();
+    }
+
+    void Heard(string words)
+    {
+        if (words == "saved") saved.TrySetResult(true);
+        else if (words == "hide") PutAway();
+        else if (words.StartsWith("tell:") && words.Length < 90 && (!Visible || GetForegroundWindow() != Handle)) tray.ShowBalloonTip(5000, "TopNote", words.Substring(5), ToolTipIcon.None);
     }
 
     static void Step(string name)  // how long each part of starting takes, only for the test
@@ -214,6 +262,7 @@ class Window : Form
             string[] n = File.ReadAllText(looks).Split(' ');
             spot = new Rectangle(int.Parse(n[0]), int.Parse(n[1]), int.Parse(n[2]), int.Parse(n[3]));
             big = n[4] == "1";
+            if (n.Length > 5) zoom = Math.Max(0.5, Math.Min(3, int.Parse(n[5]) / 100.0));
         }
         catch (Exception) { }
         StartPosition = FormStartPosition.Manual;
@@ -233,7 +282,8 @@ class Window : Form
     {
         if (closing) return;
         here.Set();
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = last;  // as big as it was
         Activate();
     }
 
@@ -251,7 +301,8 @@ class Window : Form
             web.Settings.AreDefaultContextMenusEnabled = true;
             web.Settings.IsPasswordAutosaveEnabled = false;
             web.Settings.IsGeneralAutofillEnabled = false;
-            web.WebMessageReceived += (a, e) => { if (e.Source.StartsWith("http://127.0.0.1:") && e.TryGetWebMessageAsString() == "saved") saved.TrySetResult(true); };
+            web.WebMessageReceived += (a, e) => { if (e.Source.StartsWith("http://127.0.0.1:")) try { Heard(e.TryGetWebMessageAsString()); } catch (ArgumentException) { } };
+            view.ZoomFactor = zoom;
             web.ContainsFullScreenElementChanged += (a, e) => FullScreen(web.ContainsFullScreenElement);
             web.ProcessFailed += (a, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) web.Reload(); };
             web.NavigationStarting += (a, e) =>  // this window shows TopNote only
@@ -340,6 +391,7 @@ class Window : Form
             return;
         }
         e.Cancel = true;
+        if (!Visible) ComeUp();  // it may have a question for you
         try
         {
             if (await view.CoreWebView2.ExecuteScriptAsync("!!S.busy") == "true" &&
@@ -348,7 +400,7 @@ class Window : Form
             closing = true;
             Rectangle spot = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             if (FormBorderStyle == FormBorderStyle.Sizable)
-                File.WriteAllText(looks, spot.X + " " + spot.Y + " " + spot.Width + " " + spot.Height + " " + (WindowState == FormWindowState.Maximized ? 1 : 0));
+                File.WriteAllText(looks, spot.X + " " + spot.Y + " " + spot.Width + " " + spot.Height + " " + (WindowState == FormWindowState.Maximized ? 1 : 0) + " " + (int)Math.Round(view.ZoomFactor * 100));
             await view.CoreWebView2.ExecuteScriptAsync(last);
             await Task.WhenAny(saved.Task, Task.Delay(4000));
         }
@@ -359,6 +411,7 @@ class Window : Form
     void Finish()
     {
         Hide();
+        if (tray != null) { tray.Visible = false; tray.Dispose(); }
         var p = engine;
         if (p == null) return;
         try

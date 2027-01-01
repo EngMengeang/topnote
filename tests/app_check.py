@@ -138,6 +138,49 @@ check("keep on top", until(lambda: user.GetWindowLongW(top, -20) & 8, 8))
 js("send({settings: {on_top: false}})")
 check("and not", until(lambda: not user.GetWindowLongW(top, -20) & 8, 8))
 
+# The pipeline, in the real window, with real typing. This computer has no AI: your words must stay, with the reason.
+js("S.parts[0].area.focus(); 0")
+page.call("Input.insertText", {"text": "sales\n/"})
+check("/ opens the menu", until(lambda: js("return !$('slash').hidden && $('slash').children.length > 5"), 5))
+shoot("app-slash.png")
+page.call("Input.insertText", {"text": "pipeline how an online order works"})
+page.enter()
+check("/pipeline with words asks the AI", until(lambda: js("return !!S.open && S.open.want === 'how an online order works'"), 8))
+check("without an AI your words stay, with the reason", until(lambda: js("const q = document.querySelector('.ask p'); return !S.open.wait && q.className === 'now' && document.querySelector('.ask input').value === 'how an online order works'"), 40))
+shoot("app-pipeline.png")
+js("name(S.open, 0); 0")
+page.call("Input.insertText", {"text": "Order"})
+page.enter()
+check("a step gets its name", until(lambda: js("return text().includes('Order')"), 8))
+for keyname, code in (("Tab", 9),):
+    js("document.activeElement.blur(); S.open.pick = 0; draw(S.open); 0")
+    time.sleep(0.3)
+    for kind in ("keyDown", "keyUp"):
+        page.call("Input.dispatchKeyEvent", {"type": kind, "key": keyname, "code": keyname, "windowsVirtualKeyCode": code})
+check("Tab adds the next one", until(lambda: js("return S.open.d.names.length === 2 && document.activeElement.matches('.name')"), 8))
+page.call("Input.insertText", {"text": "Pay"})
+page.enter()
+check("and it is saved as text", until(lambda: js("return /Order\\s*->\\s*Pay/.test(text())"), 8))
+shoot("app-pipeline-drawn.png")
+js("close(); 0")
+
+
+def hotkey():
+    for up in (0, 2):
+        for k in ((0x11, 0x10, 0x20) if not up else (0x20, 0x10, 0x11)):
+            user.keybd_event(k, 0, up, 0)
+        time.sleep(0.05)
+
+
+hotkey()
+check("Ctrl+Shift+Space hides it", until(lambda: not user.IsWindowVisible(top), 6) and app.poll() is None)
+hotkey()
+check("and brings it back in front", until(lambda: user.IsWindowVisible(top) and user.GetForegroundWindow() == top, 6))
+js("chrome.webview.postMessage('hide'); 0")
+check("Hide works from the menu too", until(lambda: not user.IsWindowVisible(top), 6))
+subprocess.run([str(APP)], timeout=20)
+check("starting it again shows the hidden window", until(lambda: user.IsWindowVisible(top), 6))
+
 js("window.got = null; api({choose: 'folder'}).then(r => window.got = r); 0")
 title = "Where should TopNote keep your notes?"
 check("the folder window opens", until(lambda: user.FindWindowW("#32770", title), 20))
@@ -147,6 +190,8 @@ user.PostMessageW(user.FindWindowW("#32770", title), 0x111, 1, 0)
 check("and gives the folder", until(lambda: js("return window.got"), 15) and Path(js("return window.got").get("chosen") or "x").is_dir())
 print("   ", js("return window.got"))
 
+js("S.parts.filter(p => p.d).forEach(remove); 0")
+time.sleep(1)
 js("const a = S.parts[0].area; a.value = 'last words ខ្មែរ'; a.oninput(); 0")
 close()
 time.sleep(0.2)
