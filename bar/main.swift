@@ -8,10 +8,12 @@ final class Panel: NSPanel {
     var fixed = false  // it fills the screen, so it cannot be dragged
     var shortcut: (String, Bool) -> Bool = { _, _ in false }
     var escape: () -> Bool = { false }
+    var covered: () -> Bool = { false }  // the Welcome page lies over your note
     var drawing: () -> Sketch? = { nil }  // the pipeline you are drawing, when you are not typing a name
     override var canBecomeKey: Bool { true }
     override func sendEvent(_ event: NSEvent) {  // Esc also works while the page is locked
         if event.type == .keyDown && event.keyCode == 53 && escape() { return }
+        if event.type == .keyDown && covered() && !event.modifierFlags.contains(.command) && firstResponder is NSText { makeFirstResponder(nil); return }
         if event.type == .keyDown, let sketch = drawing(), !event.modifierFlags.contains(.command) {
             if [51, 117].contains(event.keyCode) { sketch.removePicked(); return }
             if [36, 76].contains(event.keyCode), let box = sketch.picked { sketch.start(box); return }
@@ -105,6 +107,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.escape()
             return true
         }
+        panel.covered = { [unowned self] in model.open && model.welcoming }
         panel.drawing = { [unowned self] in model.welcoming || panel.firstResponder is NSText || model.sketch?.naming != nil || model.sketch?.thinking != nil ? nil : model.sketch }
         panel.shortcut = { [unowned self] key, _ in shortcut(key) }
         let host = Host(rootView: Root(model: model, toggle: { [unowned self] in toggle() }, moved: { [unowned self] in remember() }))

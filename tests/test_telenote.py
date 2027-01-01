@@ -869,10 +869,11 @@ class SigningIn(unittest.TestCase):
         self.assertEqual(reply["login"], "out")
         self.assertIn("closed before", reply["said"])
 
+    @unittest.skipIf(os.name == "nt", "Windows looks at the window's title")
     def test_sees_the_last_page_at_once(self):
         """Not only when the browser writes its cookies, which takes up to half a minute."""
         import login
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(chrome_engine, "PROFILE", Path(folder)), mock.patch.object(login.os, "name", "posix"), mock.patch.object(login, "_old", set()):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(chrome_engine, "PROFILE", Path(folder)), mock.patch.object(login, "_old", set()):
             pages = Path(folder) / "Default" / "Sessions"
             pages.mkdir(parents=True)
             (pages / "Session_1").write_bytes(b"\x01" + login.ADDRESS.encode())

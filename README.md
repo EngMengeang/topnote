@@ -11,7 +11,7 @@ folder, and makes a clean PDF when you want one. It works on Mac, Windows and Li
 
 [What TopNote does, how to install it and how to use it](https://youtu.be/FZsExJ3scO8), in 3 minutes. It opens to everyone on 28 December 2026 at 7:00 PM, Cambodia time.
 
-This is version 2.0. New in it: a simpler design, a real Windows app with an installer, an easier Google sign-in, a **Back** button, favorites, and steadier AI drawings. The video shows version 1, so it looks a little different.
+This is version 2.1. New in it: a simpler design, real apps for Mac and Windows with an installer, an easier Google sign-in, a **Back** button, favorites, and steadier AI drawings. The video shows version 1, so it looks a little different.
 
 ## What it does
 
@@ -32,15 +32,24 @@ This is version 2.0. New in it: a simpler design, a real Windows app with an ins
 
 It uses [Google Chrome](https://www.google.com/chrome/) for the AI, or Edge, which you already have. You need nothing else.
 
-### Mac and Linux
+### Mac
+
+1. Download **[TopNote.dmg](https://github.com/EngMengeang/topnote/releases/latest/download/TopNote.dmg)** and open it.
+2. Drag **TopNote** onto **Applications**, then open it from there.
+3. The first time, the Mac says it can't check the app, because it is not signed by a registered company. Click **Done**, open **System Settings**, **Privacy & Security**, scroll down and click **Open Anyway**.
+4. Click **Allow** when it asks for your Documents folder: your notes are kept there. Then click **Sign in with Google**, or **Later** to only write.
+
+It needs macOS 14 or newer, and [Google Chrome](https://www.google.com/chrome/) for the AI. You need nothing else.
+
+### Linux
 
 You need three free programs:
 
-| | Mac | Linux |
-|---|---|---|
-| [Google Chrome](https://www.google.com/chrome/) | install it | install it, or Chromium |
-| [Python 3.9 or newer](https://www.python.org/downloads/) | install it | you probably have it |
-| [Git](https://git-scm.com/downloads) | type `xcode-select --install` in Terminal | `sudo apt install git` |
+| | Linux |
+|---|---|
+| [Google Chrome](https://www.google.com/chrome/) | install it, or Chromium |
+| [Python 3.9 or newer](https://www.python.org/downloads/) | you probably have it |
+| [Git](https://git-scm.com/downloads) | `sudo apt install git` |
 
 Then open **Terminal** and paste:
 
@@ -53,14 +62,14 @@ cd topnote
 
 | | Do this |
 |---|---|
-| **Mac** | Double-click `start.command` in the `topnote` folder. The first start takes about a minute. |
+| **Mac** | Open **TopNote** from Applications. |
 | **Windows** | Open **TopNote** from the desktop or the Start menu. |
 | **Linux** | Type `sh start.sh` in the `topnote` folder. |
 
-**The first time,** Chrome opens so you can sign in to Google. Sign in there. The window closes by itself when you are done.
-On Mac and Linux, keep the text window open while you use TopNote.
+**The first time,** click **Sign in with Google**. Sign in on the page that opens. It closes by itself when you are done.
+On Linux, keep the text window open while you use TopNote.
 
-On a Mac, a small black bar appears at the top of the screen. Click it, or press **Option+Space**.
+On a Mac, a small black bar appears at the top of the screen. Click it, or press **Option+Space**. To have it there every day, turn on **Open TopNote when I turn on my Mac** in Settings.
 On Windows and Linux, TopNote opens in its own window.
 
 ## Use it
@@ -88,7 +97,8 @@ Everything else is in the [full guide](docs/GUIDE.md).
 ## Update
 
 **Windows:** close TopNote, then download and open the new [TopNote-Setup.exe](https://github.com/EngMengeang/topnote/releases/latest/download/TopNote-Setup.exe).
-**Mac and Linux:** in the `topnote` folder, type `git pull`, then start TopNote again.
+**Mac:** quit TopNote, then download the new [TopNote.dmg](https://github.com/EngMengeang/topnote/releases/latest/download/TopNote.dmg) and drag it onto Applications again.
+**Linux:** in the `topnote` folder, type `git pull`, then start TopNote again.
 
 Your notes are kept in another folder, so they are safe. Settings shows your version at the bottom.
 
@@ -106,13 +116,14 @@ Your notes are kept in another folder, so they are safe. Settings shows your ver
 |---|---|
 | Google asks if you are human | Tick the box in the Chrome window. TopNote goes on by itself. |
 | "Close the other TopNote window first" | It is already running. Close it, then start again. |
-| The Mac shows a window, not the black bar | Type `xcode-select --install` in Terminal, then start again. |
-| The Mac blocks `start.command` | System Settings, Privacy & Security, **Open Anyway** |
-| Google blocks the AI often | Use your own [Gemini API key](https://aistudio.google.com/apikey): make a file called `.env` in the `topnote` folder with the line `GEMINI_API_KEY=your key`. For the Windows app, put it in `%LOCALAPPDATA%\TopNote\Data` |
+| The Mac does not open TopNote | System Settings, Privacy & Security, **Open Anyway** |
+| Google blocks the AI often | Use your own [Gemini API key](https://aistudio.google.com/apikey): make a file called `.env` in the `topnote` folder with the line `GEMINI_API_KEY=your key`. For the Mac app, put it in `~/Library/Application Support/TopNote`; for the Windows app, in `%LOCALAPPDATA%\TopNote\Data` |
 
 The AI normally works through Google's own website in Chrome, so it can stop working when Google changes that page.
 
 ## For developers
+
+`bash mac/build.sh` makes the Mac app, and `windows\build.ps1` the Windows one. `start.command` and `start.bat` start TopNote from this folder.
 
 Python with no packages to install, SwiftUI for the Mac bar, and one HTML page for Windows and Linux.
 

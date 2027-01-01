@@ -39,6 +39,6 @@ In the Windows app, Ctrl+Shift+Space opens and hides TopNote from any program; s
 - Notes: `<your folder>/Notes/<topic>/<note>/` (at first `Documents/TopNote`)
 - Passwords: `<your folder>/Passnotes/<topic>/<note>/<topic>_pass.txt`
 - A note's PDF shows its real logins. The AI never gets the PDF or the password files.
-- AI: Google AI Mode in Chrome. Sign in once; delete `chrome-profile/signed-in` to sign in again.
+- AI: Google AI Mode in Chrome. Sign in once, inside TopNote. Settings, **Google** lets you use another account.
 - Brand: `brand/` has the logo and app icon. `brand/make.py` draws them all from `shapes.json`.
 - Tests: `python3 -m unittest discover -s tests`, `python3 tests/ui_check.py` for the Mac bar and `python3 tests/web_check.py` for the window
