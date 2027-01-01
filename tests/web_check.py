@@ -16,6 +16,7 @@ import login
 import picker
 import pretend
 import server
+import settings
 import trash
 import youtube
 from core import App
@@ -514,6 +515,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
         check("and lets you write", js("return !helloOpen() && !S.signing"))
         js("settings()")
         until("inPrefs()")
+        check("Settings shows the version", js("return $('version').textContent") == "TopNote " + settings.VERSION)
         check("Settings has the account", js("return $('prefs').textContent.includes('Use another account')"))
     js("[...$('prefs').querySelectorAll('.pair button')].find(b => b.textContent === 'Dark').click()")
     js("$('box').hidden = true")

@@ -274,7 +274,7 @@ async function settings(){const r=await send({settings:{}}).catch(lost),google=a
   h2("YouTube"),flip("Suggest videos for my note","Google reads the note, never logins or /private notes.",!!localStorage.suggest,suggesting),
   ...(set.on_top===null?[]:[h2("Screen"),flip("Keep TopNote on top","Above every other window.",set.on_top,on=>send({settings:{on_top:on}}).catch(lost))]),
   h2("PDFs"),flip("Open when ready","",!localStorage.keepPDF,on=>{on?delete localStorage.keepPDF:localStorage.keepPDF=1}),flip("Show real logins","Turn off before you share a PDF.",set.pdf_logins,on=>send({settings:{pdf_logins:on}}).catch(lost)),
-  mk("div",{className:"opt",style:"margin-top:14px"},button("Reset the look",()=>{delete localStorage.picture;delete localStorage.size;use(READY[0])},"quiet")))}
+  mk("div",{className:"opt",style:"margin-top:14px"},button("Reset the look",()=>{delete localStorage.picture;delete localStorage.size;use(READY[0])},"quiet")),mk("p",{className:"soft",id:"version",textContent:"TopNote "+set.version}))}
 function gallery(){S.prefs="gallery";marks=[];const before=now(),was=!!localStorage.autoLook,left=mk("div"),name=mk("b"),undo=button("Undo",()=>use(before,was));let over=null;
  const draw=()=>{const r=over||now();left.replaceChildren(mini(r));name.textContent=r.name;undo.hidden=same(before,now())},peek=(el,get)=>{el.onpointerenter=el.onfocus=()=>{over=named(get());draw()};el.onpointerleave=el.onblur=()=>{over=null;draw()};return el};
  const one=(key,value,words)=>{const inside=mk("div",{style:"display:flex;flex:1"}),get=()=>({...now(),[key]:value});marks.push(()=>inside.replaceChildren(sample(get(),words)));return peek(card(value,()=>now()[key]===value,()=>use(get()),inside),get)};

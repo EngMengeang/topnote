@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 
+VERSION = "2.0"  # shown in Settings; windows/setup.iss and windows/TopNote.cs say the same
 if sys.platform == "darwin":
     PLACE = Path.home() / "Library" / "Application Support"
 elif os.name == "nt":

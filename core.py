@@ -22,7 +22,7 @@ import picker
 import pipeline
 import rename
 import secrets_guard
-from settings import Settings
+from settings import Settings, VERSION
 from storage import Store, safe_name
 
 MARKER = re.compile(r"\[PASSNOTE:(\d+)\]")
@@ -293,7 +293,7 @@ class App:
             self.settings.set("on_top", wanted["on_top"])
         if "on_top" in wanted or (wanted.get("start") and self.settings["on_top"]):
             ontop.put(self.settings["on_top"])
-        return {"settings": {"folder": str(self.store.root), "pdf_logins": self.settings["pdf_logins"], "on_top": self.settings["on_top"] if ontop.can else None}}
+        return {"settings": {"version": VERSION, "folder": str(self.store.root), "pdf_logins": self.settings["pdf_logins"], "on_top": self.settings["on_top"] if ontop.can else None}}
 
     def change_folder(self, reply, chosen, sure):
         """First say where the notes would go; move them when the user is sure."""

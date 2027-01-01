@@ -834,6 +834,14 @@ class ChooseFolder(Base):
             self.assertFalse(thread.is_alive())
 
 
+class Version(unittest.TestCase):
+    def test_is_the_same_everywhere(self):
+        import settings
+        windows = Path(settings.__file__).resolve().parent / "windows"
+        self.assertIn(f"AppVersion={settings.VERSION}\n", (windows / "setup.iss").read_text(encoding="utf-8"))
+        self.assertIn(f'AssemblyVersion("{settings.VERSION}.0.0")', (windows / "TopNote.cs").read_text(encoding="utf-8"))
+
+
 class SigningIn(unittest.TestCase):
     def run_it(self, seen, session, ends=False):
         """The state after one try, with a pretend browser."""

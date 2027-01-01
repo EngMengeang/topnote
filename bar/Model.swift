@@ -76,6 +76,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     @Published var gallery = false  // all the looks, inside the settings
     @Published private(set) var folder = ""
     @Published private(set) var pdfLogins = true
+    @Published private(set) var version = ""
     let style = Style()
     @Published var ready: String?  // a new note nobody has looked at yet
     @Published var passFiles: [String] = []
@@ -318,6 +319,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         guard let values = reply["settings"] as? [String: Any] else { return }
         folder = values["folder"] as? String ?? folder
         pdfLogins = values["pdf_logins"] as? Bool ?? pdfLogins
+        version = values["version"] as? String ?? version
     }
 
     func setPDFLogins(_ on: Bool) { send(["settings": ["pdf_logins": on]]) { [unowned self] reply in choices(reply) } }

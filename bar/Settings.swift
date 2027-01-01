@@ -256,6 +256,7 @@ struct SettingsPage: View {
                 toggle("Show real logins", "Turn off before you share a PDF.",
                        model.pdfLogins, z) { model.setPDFLogins(!model.pdfLogins) }
                 Button("Reset the look") { model.resetLook() }.buttonStyle(Push(kind: .quiet, z: z)).padding(.top, 8 * z).padding(.leading, -12 * z)
+                Text("TopNote \(model.version)").font(.system(size: 12 * z)).foregroundStyle(Color(Theme.soft)).textSelection(.enabled)
             }
             .foregroundStyle(Color(Theme.ink))
             .padding(EdgeInsets(top: 4 * z, leading: 36 * z, bottom: 24 * z, trailing: 28 * z))

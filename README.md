@@ -11,7 +11,7 @@ folder, and makes a clean PDF when you want one. It works on Mac, Windows and Li
 
 [What TopNote does, how to install it and how to use it](https://youtu.be/FZsExJ3scO8), in 3 minutes. It opens to everyone on 28 December 2026 at 7:00 PM, Cambodia time.
 
-This is version 1. It works best on Mac. On Windows you may see some small issues.
+This is version 2.0. New in it: a simpler design, a real Windows app with an installer, an easier Google sign-in, a **Back** button, favorites, and steadier AI drawings. The video shows version 1, so it looks a little different.
 
 ## What it does
 
@@ -24,15 +24,25 @@ This is version 1. It works best on Mac. On Windows you may see some small issue
 
 ## Install
 
+### Windows
+
+1. Download **[TopNote-Setup.exe](https://github.com/EngMengeang/topnote/releases/latest/download/TopNote-Setup.exe)** and open it.
+2. If Windows shows a blue warning, click **More info**, then **Run anyway**. It appears because the installer is not signed by a registered company.
+3. TopNote opens. Click **Sign in with Google**, or **Later** to only write.
+
+It uses [Google Chrome](https://www.google.com/chrome/) for the AI, or Edge, which you already have. You need nothing else.
+
+### Mac and Linux
+
 You need three free programs:
 
-| | Mac | Windows | Linux |
-|---|---|---|---|
-| [Google Chrome](https://www.google.com/chrome/) | install it | install it (or use Edge, which you already have) | install it, or Chromium |
-| [Python 3.9 or newer](https://www.python.org/downloads/) | install it | install it, and tick **Add python.exe to PATH** | you probably have it |
-| [Git](https://git-scm.com/downloads) | type `xcode-select --install` in Terminal | install it | `sudo apt install git` |
+| | Mac | Linux |
+|---|---|---|
+| [Google Chrome](https://www.google.com/chrome/) | install it | install it, or Chromium |
+| [Python 3.9 or newer](https://www.python.org/downloads/) | install it | you probably have it |
+| [Git](https://git-scm.com/downloads) | type `xcode-select --install` in Terminal | `sudo apt install git` |
 
-Then open **Terminal** (Mac, Linux) or **Command Prompt** (Windows) and paste:
+Then open **Terminal** and paste:
 
 ```
 git clone https://github.com/EngMengeang/topnote.git
@@ -44,11 +54,11 @@ cd topnote
 | | Do this |
 |---|---|
 | **Mac** | Double-click `start.command` in the `topnote` folder. The first start takes about a minute. |
-| **Windows** | Double-click `start.bat` in the `topnote` folder. (In PowerShell, type `.\start.bat`.) |
+| **Windows** | Open **TopNote** from the desktop or the Start menu. |
 | **Linux** | Type `sh start.sh` in the `topnote` folder. |
 
 **The first time,** Chrome opens so you can sign in to Google. Sign in there. The window closes by itself when you are done.
-Keep that text window open while you use TopNote.
+On Mac and Linux, keep the text window open while you use TopNote.
 
 On a Mac, a small black bar appears at the top of the screen. Click it, or press **Option+Space**.
 On Windows and Linux, TopNote opens in its own window.
@@ -77,7 +87,10 @@ Everything else is in the [full guide](docs/GUIDE.md).
 
 ## Update
 
-In the `topnote` folder, type `git pull`, then start TopNote again. Your notes are not in that folder, so they are safe.
+**Windows:** close TopNote, then download and open the new [TopNote-Setup.exe](https://github.com/EngMengeang/topnote/releases/latest/download/TopNote-Setup.exe).
+**Mac and Linux:** in the `topnote` folder, type `git pull`, then start TopNote again.
+
+Your notes are kept in another folder, so they are safe. Settings shows your version at the bottom.
 
 ## Your notes and your privacy
 
@@ -93,10 +106,9 @@ In the `topnote` folder, type `git pull`, then start TopNote again. Your notes a
 |---|---|
 | Google asks if you are human | Tick the box in the Chrome window. TopNote goes on by itself. |
 | "Close the other TopNote window first" | It is already running. Close it, then start again. |
-| Windows says it can't find Python | Install Python again and tick **Add python.exe to PATH**. |
 | The Mac shows a window, not the black bar | Type `xcode-select --install` in Terminal, then start again. |
 | The Mac blocks `start.command` | System Settings, Privacy & Security, **Open Anyway** |
-| Google blocks the AI often | Use your own [Gemini API key](https://aistudio.google.com/apikey): make a file called `.env` in the `topnote` folder with the line `GEMINI_API_KEY=your key` |
+| Google blocks the AI often | Use your own [Gemini API key](https://aistudio.google.com/apikey): make a file called `.env` in the `topnote` folder with the line `GEMINI_API_KEY=your key`. For the Windows app, put it in `%LOCALAPPDATA%\TopNote\Data` |
 
 The AI normally works through Google's own website in Chrome, so it can stop working when Google changes that page.
 
