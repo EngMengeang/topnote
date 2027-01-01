@@ -75,7 +75,7 @@ def main():
     if bar:
         chrome_engine.close_leftover()
         if not chrome_engine.has_key:
-            chrome_engine.sign_in()
+            login.first_time(tell)
     else:  # the window asks for the sign-in itself, and does not wait for old things to close
         threading.Thread(target=chrome_engine.tidy, daemon=True).start()
     settings = Settings(FILE)

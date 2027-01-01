@@ -217,7 +217,12 @@ import login
 pids = lambda: [int(x) for x in subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*chrome-profile*' -and $_.CommandLine -notlike '*--type=*' -and $_.Name -ne 'powershell.exe' } | ForEach-Object { $_.ProcessId }"], capture_output=True, text=True).stdout.split()]
 check("with Google's page in it", until(lambda: any("Google" in t for p in pids() for _, t in login._windows(p)), 25))
 shoot("app-sign-in-browser.png")
-js("$('hello').querySelectorAll('button')[1].click()")
+google = lambda: [w for p in pids() for w, t in login._windows(p) if t]
+user.ShowWindow(google()[0], 6)
+js("api({login: 'show'}); 0")
+check("Show the Google window brings it back", until(lambda: google() and not user.IsIconic(google()[0]), 8))
+shoot("app-sign-in-back.png")
+js("$('hello').querySelectorAll('button')[2].click()")
 check("Cancel closes it", until(lambda: not pids(), 15) and until(lambda: js("return $('hello').dataset.at === 'out'"), 10))
 js("$('hello').querySelectorAll('button')[1].click()")
 check("Later: you can write", js("return !helloOpen()"))
@@ -238,7 +243,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
-        self.wfile.write(b"<title>Sign in</title><script>setTimeout(() => document.title = 'TopNote is connected - Google Search', 3000)</script>")
+        self.wfile.write(b"<title>Sign in</title><script>setTimeout(() => document.title = 'https://www.google.com/search?hl=en&q=TopNote+is+connected', 3000)</script>")
 
     def log_message(self, *a):
         pass

@@ -1,9 +1,11 @@
 """Signing in to Google from inside TopNote: a button opens Google's own page in the browser, and TopNote sees by itself when it is done.
 The password is typed into the real browser only. TopNote never sees it."""
+import json
 import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 
@@ -15,6 +17,7 @@ ADDRESS = "https://accounts.google.com/ServiceLogin?hl=en&continue=https://www.g
 _door = threading.Lock()
 _wish = threading.Event()  # "I have signed in" or "Cancel" was clicked
 _now = {"state": "", "said": "", "cancel": False}
+_proc = None  # the browser with Google's page
 
 
 def _windows(pid):
@@ -39,10 +42,49 @@ def _windows(pid):
     return found
 
 
+def _last(title):
+    """Is this the title of the last page? When Google wants to check for a human there, the title is the address: you are signed in all the same."""
+    return DONE in title.replace("+", " ").replace("%20", " ")
+
+
+def _quiet():
+    """The browser's own questions (sign in to Chrome too? save this password?) would only confuse. For a new profile."""
+    file = engine.PROFILE / "Default" / "Preferences"
+    if not file.exists():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"signin": {"allowed": False, "allowed_on_next_startup": False}, "credentials_enable_service": False,
+                                    "profile": {"password_manager_enabled": False}}), encoding="utf-8")
+
+
+def _front():
+    """Google's page is behind another window: bring it up."""
+    proc = _proc
+    if proc is None or proc.poll() is not None:
+        return
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        user = ctypes.WinDLL("user32")
+        user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user.IsIconic.argtypes = [wintypes.HWND]
+        user.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+        for window, title in _windows(proc.pid):
+            if title:
+                if user.IsIconic(window):
+                    user.ShowWindow(window, 9)
+                for place in (-1, -2):  # above all, then like the others: it stays in front of them
+                    user.SetWindowPos(window, wintypes.HWND(place), 0, 0, 0, 0, 0x43)
+                user.SetForegroundWindow(window)
+    elif sys.platform == "darwin":
+        script = 'ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(%d).activateWithOptions(3);' % proc.pid
+        subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=10, check=False)
+
+
 def _through(proc):
     """Has the user finished? Only a hint: it is checked properly afterwards."""
     if os.name == "nt":
-        return any(DONE in title for _, title in _windows(proc.pid))
+        return any(_last(title) for _, title in _windows(proc.pid))
     for place in ("Default/Cookies", "Default/Network/Cookies"):
         file = engine.PROFILE / place
         if file.exists():
@@ -76,6 +118,7 @@ def _close(proc):
 
 
 def _run(other):
+    global _proc
     try:
         engine.close_if_idle()
         if engine.busy():
@@ -85,32 +128,37 @@ def _run(other):
             engine.SIGNED_IN.unlink(missing_ok=True)
             shutil.rmtree(engine.PROFILE, ignore_errors=True)
         engine.PROFILE.mkdir(parents=True, exist_ok=True)
+        _quiet()
         engine.tidy()
-        proc = subprocess.Popen([cdp.find_browser(), f"--user-data-dir={engine.PROFILE}", "--no-first-run", "--no-default-browser-check",
+        proc = _proc = subprocess.Popen([cdp.find_browser(), f"--user-data-dir={engine.PROFILE}", "--no-first-run", "--no-default-browser-check",
                                  "--disable-background-mode", "--window-size=980,800", "--new-window", ADDRESS],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while proc.poll() is None and not _wish.wait(0.7) and not _through(proc):
-            pass
+        through = False
+        while proc.poll() is None and not _wish.wait(0.7) and not through:
+            through = _through(proc)
+        closed = proc.poll() is not None
         if not _now["cancel"]:
             _now["state"] = "checking"
         _close(proc)
         if _now["cancel"]:
             return
-        if engine.has_google_session():
+        if engine.has_google_session() or (through and engine.has_google_session()):  # seen it, so look twice
             engine.SIGNED_IN.touch()
             _now["said"] = "You are signed in."
         else:
-            _now["said"] = "TopNote could not see a sign-in yet. Please try again."
+            _now["said"] = ("The Google window was closed before you were signed in." if closed else
+                            "Google has not signed you in yet. Finish every step in the Google window, until it closes by itself.")
     except Exception as e:
         print(f"Signing in did not work: {type(e).__name__}: {e}")
         _now["said"] = "The sign-in window did not open. Please try again."
     finally:
         engine.signing = False
+        _proc = None
         _now["state"] = ""
 
 
 def request(wanted):
-    """What the window asks: "state", "start", "other" (another account), "done" or "cancel"."""
+    """What the window asks: "state", "start", "other" (another account), "show" (bring Google's page up), "done" or "cancel"."""
     if wanted in ("start", "other"):
         with _door:
             if not _now["state"]:
@@ -120,10 +168,24 @@ def request(wanted):
                 _wish.clear()
                 _now.update(state="open", said="", cancel=False)
                 threading.Thread(target=_run, args=(wanted == "other",), daemon=True).start()
+    elif wanted == "show":
+        _front()
     elif wanted in ("done", "cancel") and _now["state"] == "open":
         _now["cancel"] = wanted == "cancel"
         _wish.set()
     return {"login": _now["state"] or ("in" if engine.ready() else "out"), "said": _now["said"]}
+
+
+def first_time(tell):
+    """On the Mac, before the bar is there. It goes on by itself when you are signed in."""
+    while not engine.ready():
+        tell("Sign in to Google once, and TopNote can sort your notes and answer your questions.\n\nA Google window opens when you click OK. It closes by itself when you are done.")
+        request("start")
+        while _now["state"]:
+            time.sleep(0.3)
+        if not engine.ready():
+            tell(_now["said"] + "\n\nYou can write without it. TopNote asks again the next time it starts.")
+            return
 
 
 def stop():

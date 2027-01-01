@@ -181,27 +181,6 @@ def has_google_session():
     return found
 
 
-def sign_in():
-    """Ask once for a Google sign-in, typed by the user into ordinary Chrome. For the Mac bar; the window has login.py."""
-    if SIGNED_IN.exists():
-        return
-    PROFILE.mkdir(exist_ok=True)
-    while True:
-        print("\nChrome will open. Sign in to Google there (a spare account is best).")
-        proc = subprocess.Popen(
-            [CHROME, f"--user-data-dir={PROFILE}", "--no-first-run", "--no-default-browser-check",
-             "https://accounts.google.com/ServiceLogin?hl=en&continue=https://www.google.com/search%3Fudm%3D50"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        input("When you are signed in, come back here and press Return. ")
-        proc.terminate()
-        proc.wait(timeout=20)
-        if has_google_session():
-            SIGNED_IN.touch()
-            print("Signed in. You will not be asked again.")
-            return
-        print("I could not see a sign-in yet. Let's try again (Ctrl+C to stop).")
-
-
 def find_note(text, nonce):
     """The first JSON object on the page that carries this request's id."""
     decoder = json.JSONDecoder(strict=False)

@@ -3,6 +3,7 @@ import sys
 import os
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 from contextlib import contextmanager
@@ -818,6 +819,40 @@ class ChooseFolder(Base):
             picker.stop()
             thread.join(10)
             self.assertFalse(thread.is_alive())
+
+
+class SigningIn(unittest.TestCase):
+    def run_it(self, seen, session, ends=False):
+        """The state after one try, with a pretend browser."""
+        import login
+        proc = mock.MagicMock()
+        proc.poll.side_effect = lambda: 0 if ends else None
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(chrome_engine, "PROFILE", Path(folder) / "p"), \
+                mock.patch.object(chrome_engine, "SIGNED_IN", Path(folder) / "p" / "signed-in"), mock.patch.object(chrome_engine, "has_key", False), \
+                mock.patch.object(login.subprocess, "Popen", return_value=proc), mock.patch.object(login, "_through", lambda p: seen), \
+                mock.patch.object(login, "_close"), mock.patch.object(login.cdp, "find_browser", lambda: "chrome"), \
+                mock.patch.object(chrome_engine, "has_google_session", side_effect=session), mock.patch.object(chrome_engine, "tidy"), mock.patch.object(chrome_engine, "close_if_idle"):
+            login.request("start")
+            end = time.monotonic() + 5
+            while login._now["state"] and time.monotonic() < end:
+                time.sleep(0.02)
+            self.assertTrue((Path(folder) / "p" / "Default" / "Preferences").exists())
+            return login.request("state")
+
+    def test_it_ends_by_itself(self):
+        self.assertEqual(self.run_it(True, [True])["login"], "in")
+        self.assertEqual(self.run_it(True, [False, True])["login"], "in")  # the browser was slow to save it
+
+    def test_says_what_went_wrong(self):
+        reply = self.run_it(False, [False], ends=True)
+        self.assertEqual(reply["login"], "out")
+        self.assertIn("closed before", reply["said"])
+
+    def test_knows_the_last_page(self):
+        import login
+        for title in ("TopNote is connected - Google Search", "https://www.google.com/search?hl=en&q=TopNote+is+connected - Google Chrome"):
+            self.assertTrue(login._last(title))
+        self.assertFalse(login._last("Sign in - Google Accounts"))
 
 
 class ChromeMode(unittest.TestCase):

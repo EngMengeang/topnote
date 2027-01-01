@@ -47,7 +47,7 @@ cd topnote
 | **Windows** | Double-click `start.bat` in the `topnote` folder. (In PowerShell, type `.\start.bat`.) |
 | **Linux** | Type `sh start.sh` in the `topnote` folder. |
 
-**The first time,** Chrome opens so you can sign in to Google. Sign in, go back to the text window, and press Return (Enter).
+**The first time,** Chrome opens so you can sign in to Google. Sign in there. The window closes by itself when you are done.
 Keep that text window open while you use TopNote.
 
 On a Mac, a small black bar appears at the top of the screen. Click it, or press **Option+Space**.
