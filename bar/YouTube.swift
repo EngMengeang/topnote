@@ -46,7 +46,11 @@ final class Player: NSObject, ObservableObject {
     // Songs come first. Other videos only when you ask for them.
     func visit() { if heading.isEmpty { find(["do": "songs"], Player.songs) } }
 
+    // Your playlists, or one of them: a place you can come back to.
+    struct Asked: Equatable { var body: [String: String], name: String }
+    private(set) var list: Asked?
     func find(_ body: [String: Any], _ name: String) {
+        list = ["list", "lists"].contains(body["do"] as? String ?? "") ? Asked(body: body.compactMapValues { $0 as? String }, name: name) : nil
         problem = ""
         looking = true
         heading = name

@@ -320,6 +320,23 @@ func drive(_ bar: Bar) {
             style.noteOnTop = false; wait(); check("an open note can go behind", panel.level == .normal && !Style().noteOnTop)
             style.noteOnTop = true; style.small = .onTop; model.close(); wait(0.4); check("back on top", shows() && panel.level == .statusBar)
         },
+        "back": {
+            func organizeIt() { model.organize(); wait(0.5) }
+            type("exam on Friday"); enter()
+            organizeIt(); check("there is a Stop while the AI works", model.working != nil && spots["Stop"] != nil); picture("stop")
+            press("Stop"); settle(); wait(0.4)
+            check("Stop keeps your words", model.current == nil && model.message == nil && page.string.contains("exam on Friday"))
+            organizeIt(); settle(); wait(0.4); let note = model.current
+            check("the note is made the next time", note != nil)
+            command(","); wait(0.3); picture("settings"); model.gallery = true; wait(0.3)
+            press("Back"); check("Back from the looks is Settings", model.settings && !model.gallery)
+            press("Back"); settle(); check("then the note", !model.settings && model.current == note)
+            press("Back (⌘[)"); settle(); check("then the rough note", model.current == nil && !model.settings)
+            press("Forward (⌘])"); settle(); check("Forward is the note again", model.current == note); picture("note")
+            command("["); settle(); check("the keyboard goes back too", model.current == nil)
+            model.help = true; wait(0.3); press("Back"); check("Back leaves Help", !model.help)
+            model.show(.chat); wait(0.4); model.goBack(); wait(0.4); check("Back returns to the tab you had", model.tab == .notes)
+        },
         "gallery": {
             let style = model.style; type("my own words"); command(","); wait(0.3); picture("start")
             model.gallery = true; wait(0.5); picture("open")

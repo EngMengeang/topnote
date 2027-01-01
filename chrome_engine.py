@@ -31,6 +31,10 @@ class SignIn(net.NetError):
     """Google does not know you yet."""
 
 
+class Stopped(net.NetError):
+    """You pressed Stop."""
+
+
 def ready():
     return has_key or SIGNED_IN.exists()
 
@@ -224,10 +228,10 @@ def refused_in(text, prompt):
     return any(words in text.lower() and words not in prompt.lower() for words in REFUSED)
 
 
-def organize(draft, folders, notify):
+def organize(draft, folders, notify, stopped=lambda: False):
     nonce = "tn" + uuid.uuid4().hex[:8]
     prompt = build_prompt(draft, folders, nonce)
-    return converse([prompt, prompt], nonce, notify)
+    return converse([prompt, prompt], nonce, notify, stopped=stopped)
 
 
 def answer(prompts, notify=None, limit=120):
@@ -241,7 +245,7 @@ def answer(prompts, notify=None, limit=120):
     return converse([p(nonce) if callable(p) else p + form for p in prompts], nonce, notify, limit)
 
 
-def converse(prompts, nonce, notify, limit=120):
+def converse(prompts, nonce, notify, limit=120, stopped=lambda: False):
     """Ask, and wait for the answer that carries this request's id. If Google refuses, try the next wording."""
     prompt, *others = prompts
     try:
@@ -251,6 +255,8 @@ def converse(prompts, nonce, notify, limit=120):
             seen, changed = "", time.monotonic()
             while time.monotonic() < deadline:
                 time.sleep(0.4)
+                if stopped():
+                    raise Stopped("Stopped")
                 text = page.text()
                 note = find_note(text, nonce)
                 if note:

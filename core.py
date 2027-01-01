@@ -63,6 +63,7 @@ class App:
         self.redrawn = False  # the drawings belong to other notes now
         self.searches = {}  # note text: what to search for
         self.ai = threading.Lock()  # one question to the AI at a time
+        self.stopping = threading.Event()  # you pressed Stop
         self.notice = ""  # shown by the bar while it waits, e.g. for the robot check
         self.chat_notice = ""
 
@@ -71,6 +72,9 @@ class App:
         """One request from the bar: {"text": ...}, {"action": ...} or {"poll": true}."""
         if data.get("poll"):
             return {"notice": self.notice or self.chat_notice}
+        if data.get("stop"):  # while a note is being organized
+            self.stopping.set()
+            return {}
         if "login" in data:
             return login.request(data["login"])
         if "youtube" in data:
@@ -651,6 +655,7 @@ class App:
         if not draft:
             reply.say("Nothing to organize yet. Type your notes first.")
             return
+        self.stopping.clear()
         if not self.ai.acquire(timeout=1):
             reply.say("The AI is still answering in Chat, so I kept your draft. Try again in a moment.")
             return
@@ -660,7 +665,12 @@ class App:
                                        self.env.get("GEMINI_MODEL") or "gemini-3.8-flash")
             else:
                 note = chrome_engine.organize(draft, self.store.topics(),
-                                              lambda text: setattr(self, "notice", text))
+                                              lambda text: setattr(self, "notice", text), self.stopping.is_set)
+            if self.stopping.is_set():
+                raise chrome_engine.Stopped("Stopped")
+        except chrome_engine.Stopped:
+            reply.say("Stopped. Your text is still here.")
+            return
         except chrome_engine.SignIn as e:
             reply.say(f"{e}. Your draft is kept.")
             return

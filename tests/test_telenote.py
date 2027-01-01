@@ -103,6 +103,19 @@ class Notes(Base):
         self.assertIn("hello", self.store.read_draft())
         self.assertEqual(self.notes(), [])
 
+    def test_stop_keeps_the_draft(self):
+        self.send("hello")
+
+        def slow(*_):
+            self.app.request({"stop": True})  # pressed while the AI works
+            return answer("T", "T", "late")
+        with mock.patch.object(gemini, "organize", slow):
+            self.assertTrue(self.send("/end")["message"].startswith("Stopped"))
+        self.assertIn("hello", self.store.read_draft())
+        self.assertEqual(self.notes(), [])
+        self.end(answer("T", "T", "hello"))  # an old Stop does not stop the next one
+        self.assertEqual(len(self.notes()), 1)
+
     def test_accounts_never_reach_ai(self):
         self.send("deploy /account a@x.com Zebra991 /account Server: b@x.com hunter2")
         result = self.end(answer("Khmer OCR", "T", "Deploy."))

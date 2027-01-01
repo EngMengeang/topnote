@@ -91,6 +91,51 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     }
     // Folders you closed in the list.
     @Published var folded = Set(UserDefaults.standard.stringArray(forKey: "folded") ?? []) { didSet { UserDefaults.standard.set(Array(folded), forKey: "folded") } }
+    // MARK: back and forward. Every note, page and tab you come to is remembered.
+    struct Place: Equatable { var page: String, key: String?, tab: Tab, list: Player.Asked? }
+    @Published private(set) var trail: [Place] = []
+    @Published private(set) var ahead: [Place] = []
+    private var at: Place?, going: (to: Place, until: Date)?
+    var place: Place { Place(page: gallery ? "gallery" : settings ? "settings" : help ? "help" : "note", key: current, tab: tab, list: tab == .youtube ? player.list : nil) }
+    var canGoBack: Bool { working == nil && (!trail.isEmpty || settings || help) }
+    func track() {  // called after every change
+        guard open, page.isEditable, working == nil, renaming == nil else { return }
+        let now = place
+        if let way = going {
+            if now != way.to && Date() < way.until { return }
+            going = nil
+            at = now
+        }
+        if let at, at != now { trail = (trail + [at]).suffix(60); ahead = [] }
+        at = now
+    }
+    func goBack() {
+        guard working == nil else { return }
+        if finding { return endFind() }
+        if message != nil { message = nil; return focusPage() }
+        if player.big { return watch(false) }
+        if let to = next(&trail) { if let at { ahead.append(at) }; go(to) } else if help { help = false; focusPage() } else if settings { showSettings(false) }
+    }
+    func goAhead() {
+        guard working == nil, let to = next(&ahead) else { return }
+        if let at { trail.append(at) }
+        go(to)
+    }
+    private func next(_ places: inout [Place]) -> Place? {
+        while let one = places.popLast() { if one.key == nil || notes.contains(where: { $0.key == one.key }) { return one } }
+        return nil
+    }
+    private func go(_ to: Place) {
+        endRename()
+        going = (to, Date().addingTimeInterval(4))
+        if to.key != current { if let key = to.key { openNote(key) } else { write() } }
+        if to.page == "note" || to.page == "help" { if settings { showSettings(false) }; help = to.page == "help" }
+        else { if !settings || gallery { showSettings(true) }; gallery = to.page == "gallery" }
+        if to.tab != tab { show(to.tab) }
+        if let list = to.list, list != player.list { player.find(list.body, list.name) }
+        track()
+    }
+
     func fold(_ name: String) { if folded.contains(name) { folded.remove(name) } else { folded.insert(name) } }
     @Published var highlighted: String?
     // The folder you picked for the rough note. None: the AI chooses one.
@@ -880,6 +925,9 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
             if let key = ready { ready = keys[key] ?? key }
             if let last = suggested { suggested = (keys[last.key] ?? last.key, last.text) }
             for i in talk.indices { talk[i].sources = talk[i].sources.map { Said.Source(key: keys[$0.key] ?? $0.key, title: $0.title) } }
+            for i in trail.indices { trail[i].key = trail[i].key.map { keys[$0] ?? $0 } }
+            for i in ahead.indices { ahead[i].key = ahead[i].key.map { keys[$0] ?? $0 } }
+            if let key = at?.key { at?.key = keys[key] ?? key }
             let open = current.flatMap { keys[$0] }
             if open != nil { current = open }
             update(reply)
@@ -930,6 +978,12 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
 
     // MARK: the big jobs
 
+    @Published private(set) var stopping = false
+    func stopOrganizing() {
+        stopping = true
+        call(["stop": true]) { _ in }
+    }
+
     func organize() {
         guard current == nil, working == nil else { return }
         endSketch()
@@ -937,8 +991,10 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         if renaming != nil { return endRename { [unowned self] in organize() } }
         save()
         begin("Organizing your note")
+        stopping = false
         send(["text": "/end", "into": into ?? "", "title": draftName ?? ""]) { [unowned self] reply in
             finish()
+            if stopping, let said = reply["message"] as? String, said.hasPrefix("Stopped") { status = said; return focusPage() }
             made(reply) { Message(text: $0, buttons: [("Try again", { [unowned self] in message = nil; organize() })]) }
         }
     }

@@ -32,7 +32,12 @@ def check(name, ok):
         print("FAIL ", name)
 
 
-def organize(draft, folders, notify):
+def organize(draft, folders, notify, stopped=lambda: False):
+    end = time.monotonic() + (6 if "stop me" in draft else 0)
+    while time.monotonic() < end:
+        time.sleep(.05)
+        if stopped():
+            raise chrome_engine.Stopped("Stopped")
     return {"topic": "Work", "title": "Plan ខ្មែរ", "body": "Summary\n" + "\n".join(x for x in draft.split("\n") if x and x[0] != "["), "passwords_needed": []}
 
 
@@ -439,6 +444,49 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
         js("$('move').click()")
         time.sleep(.3)
         check("Cancel changes nothing", js("return !$('prefs').hidden && !$('move').disabled") and app.store.root.samefile(new))
+    # back and forward
+    js("$('box').hidden = true; leave()")
+    first = js("return S.notes[0].key")
+    js("fresh()")
+    until("!S.cur && !S.going")
+    time.sleep(.3)
+    js(f"load({json.dumps(first)})")
+    until("S.cur && $('goahead').hidden && !$('goback').disabled")
+    settle()
+    js("settings()")
+    until("inPrefs() && S.prefs === 'settings'")
+    check("Back has its name in Settings", js("return $('goback').getBoundingClientRect().width > 50 && $('goback').textContent === 'Back'"))
+    shoot("web-back")
+    js("gallery()")
+    until("S.prefs === 'gallery'")
+    back = lambda: (click(middle("$('goback')")), time.sleep(.4))
+    back()
+    check("Back from the looks is Settings", until("inPrefs() && S.prefs === 'settings'"))
+    back()
+    check("then the note", until(f"!inPrefs() && S.cur === {json.dumps(first)}"))
+    back()
+    check("then the rough note", until("!S.cur && !inPrefs() && !S.going"))
+    click(middle("$('goahead')"))
+    check("Forward is the note again", until(f"S.cur === {json.dumps(first)} && !S.going"))
+    key("ArrowLeft", 37, modifiers=1) if sys.platform != "darwin" else key("[", 219, modifiers=4)
+    check("the keyboard goes back too", until("!S.cur && !S.going"))
+    js("tab('chat')")
+    time.sleep(.2)
+    back()
+    check("Back returns to the tab you had", until("$('chat').hidden && !S.going"))
+    js("ask('Really?', [['Yes', () => {}]])")
+    check("a question can always be left", js("return $('box').textContent.includes('Go back')"))
+    js("goBack()")
+    check("and Back closes it", js("return $('box').hidden && !S.cur"))
+    # stopping the AI
+    js("S.parts[0].area.focus()")
+    typed("stop me please")
+    js("organize()")
+    check("you can stop while it organizes", until("$('wait').textContent.includes('Stop and go back')"))
+    check("Back waits until the AI is done", js("return $('goback').disabled"))
+    shoot("web-stop")
+    click(middle("$('wait').querySelector('button')"))
+    check("and your words are still there", until("!S.busy && $('box').hidden", 4) and js("return text().includes('stop me please') && !S.cur"))
     at = {"login": "out", "said": ""}
 
     def pretend_login(wanted):

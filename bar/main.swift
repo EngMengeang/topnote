@@ -79,7 +79,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.style.changed = { [unowned self] in applyStyle() }
         model.fill = { [unowned self] in fill() }
         model.menu = { [unowned self] in statusItem?.menu }
-        watching = model.objectWillChange.sink { [unowned self] in DispatchQueue.main.async { self.arrange() } }
+        watching = model.objectWillChange.sink { [unowned self] in DispatchQueue.main.async { self.arrange(); self.model.track() } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [unowned self] in welcome = false; arrange() }
         if store.double(forKey: "zoom") > 0 { model.zoom = store.double(forKey: "zoom") }
         size = store.double(forKey: "sheet.width") > 0
@@ -171,6 +171,8 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case ",": model.showSettings(!model.settings)
         case "n": model.write()
         case "f", "k": model.searchFocus += 1
+        case "[": model.goBack()
+        case "]": model.goAhead()
         case "\\": model.toggleList()
         case "full": fill()
         case "w": model.close()

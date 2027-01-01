@@ -411,8 +411,13 @@ struct Writing: View {
                 Tool(symbol: "sidebar.left", name: "Show your notes (⌘\\)", z: z) { model.toggleList() }
                 Tool(symbol: "square.and.pencil", name: "New note (⌘N)", z: z) { model.write() }.disabled(model.working != nil).padding(.trailing, 4 * z)
             }
-            if model.settings {
-                Text("TopNote").foregroundStyle(Color(Theme.soft)).allowsHitTesting(false)
+            if model.settings || model.help {
+                Button { model.goBack() } label: { Label("Back", systemImage: "arrow.left") }.buttonStyle(Push(kind: .soft, z: z)).help("Back (⌘[)").spot("Back")
+            } else {
+                Tool(symbol: "arrow.left", name: "Back (⌘[)", z: z) { model.goBack() }.disabled(!model.canGoBack).opacity(model.canGoBack ? 1 : 0.35)
+            }
+            if !model.ahead.isEmpty { Tool(symbol: "arrow.right", name: "Forward (⌘])", z: z) { model.goAhead() }.disabled(model.working != nil) }
+            if model.settings || model.help {
             } else if let note = model.note {
                 HStack(spacing: 6 * z) {
                     RoundedRectangle(cornerRadius: 1.5).fill(Color(note.color)).frame(width: 4 * z, height: 12 * z)
@@ -564,6 +569,9 @@ struct Writing: View {
                 .font(.system(size: 13 * z, weight: model.notice.isEmpty ? .regular : .semibold))
                 .foregroundStyle(Color(model.notice.isEmpty ? Theme.soft : Theme.secret))
                 .multilineTextAlignment(.center).lineSpacing(3)
+            if model.working == "Organizing your note" {
+                Button(model.stopping ? "Stopping…" : "Stop and go back") { model.stopOrganizing() }.buttonStyle(Push(kind: .soft, z: z)).disabled(model.stopping).spot("Stop")
+            }
         }
         .padding(24 * z)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -582,7 +590,7 @@ struct Writing: View {
                 .frame(maxHeight: 150 * z).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6 * z) {
                 Spacer()
-                Button(message.buttons.isEmpty || message.good ? "OK" : "Not now") { model.message = nil; model.focusPage() }.buttonStyle(Push(kind: .quiet, z: z))
+                Button(message.buttons.isEmpty || message.good ? "OK" : "Go back") { model.message = nil; model.focusPage() }.buttonStyle(Push(kind: .quiet, z: z))
                 ForEach(message.buttons.indices, id: \.self) { i in
                     Button(message.buttons[i].0) { message.buttons[i].1() }
                         .buttonStyle(Push(kind: ["Throw away", "Delete", "Yes, delete it"].contains(message.buttons[i].0) ? .danger : .main, z: z))
@@ -980,7 +988,7 @@ struct Row<Content: View>: View {
 
 struct Help: View {
     @ObservedObject var model: Model
-    private let keys = [("Open or close", "⌥ Space"), ("Organize, or make the PDF", "⌘ Return"), ("Rough note", "⌘N"), ("Search", "⌘F"), ("Home, Chat, YouTube", "⌘1  ⌘2  ⌘3"), ("Hide or show your notes", "⌘ \\"), ("Full screen", "⌃⌘F"),
+    private let keys = [("Open or close", "⌥ Space"), ("Organize, or make the PDF", "⌘ Return"), ("Rough note", "⌘N"), ("Search", "⌘F"), ("Home, Chat, YouTube", "⌘1  ⌘2  ⌘3"), ("Back, and forward", "⌘[   ⌘]"), ("Hide or show your notes", "⌘ \\"), ("Full screen", "⌃⌘F"),
                         ("Settings", "⌘,"), ("Text size", "⌘+   ⌘−   ⌘0"), ("Close", "Esc")]
     var body: some View {
         let z = model.zoom
