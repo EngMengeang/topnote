@@ -117,6 +117,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
 
     check("opens on an empty page", until("S.parts.length === 1 && document.activeElement.tagName === 'TEXTAREA'"))
     shoot("web-empty")
+    check("moving the window is not moving your notes", js("return String(moveTo).includes('[native code]') && String(resizeTo).includes('[native code]')"))
     typed("meeting on Monday ប្រជុំ\npassword: Hunter2x9")
     page.enter()
     settle()
@@ -572,6 +573,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
         while time.monotonic() < end and inner("strokes.size") != 5:
             time.sleep(.05)
         time.sleep(3.6)
+        page.to_front()  # the phone was in front of it
         shoot("web-pen")
         inner("$('done').click()")
         check("Done goes back to the note", until("!S.ink && $('ink').hidden && document.querySelector('.hand img')?.naturalWidth > 0"))

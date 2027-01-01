@@ -140,6 +140,7 @@ js("send({settings: {on_top: false}})")
 check("and not", until(lambda: not user.GetWindowLongW(top, -20) & 8, 8))
 
 # The pipeline, in the real window, with real typing. This computer has no AI: your words must stay, with the reason.
+check("nothing lies over the page", js("return $('box').hidden"))
 js("S.parts[0].area.focus(); 0")
 page.call("Input.insertText", {"text": "sales\n/"})
 check("/ opens the menu", until(lambda: js("return !$('slash').hidden && $('slash').children.length > 5"), 5))
@@ -161,7 +162,7 @@ for keyname, code in (("Tab", 9),):
 check("Tab adds the next one", until(lambda: js("return S.open.d.names.length === 2 && document.activeElement.matches('.name')"), 8))
 page.call("Input.insertText", {"text": "Pay"})
 page.enter()
-check("and it is saved as text", until(lambda: js("return /Order\\s*->\\s*Pay/.test(text())"), 8))
+check("and it is saved as text", until(lambda: js("return /Order *-> *Pay/.test(text())"), 8))
 shoot("app-pipeline-drawn.png")
 js("close(); 0")
 js("startInk(); 0")
@@ -170,10 +171,10 @@ check("the pen button opens a paper", until(lambda: js(f"return {paper}?.getElem
 time.sleep(1)
 js(f"const d = {paper}, l = d.getElementById('live'), e = (t, x) => l.dispatchEvent(new PointerEvent(t, {{pointerId: 1, pointerType: 'pen', pressure: .2 + x / 500, clientX: x, clientY: 250 + x / 5, buttons: 1, bubbles: true}})); e('pointerdown', 80); for (let x = 90; x < 380; x += 10) e('pointermove', x); e('pointerup', 380); 0")
 check("a pen writes", until(lambda: js("return S.ink?.count === 1"), 8))
-shoot("app-pen")
+shoot("app-pen.png")
 js(f"{paper}.getElementById('done').click(); 0")
 check("and it is in the note", until(lambda: js("return !S.ink && document.querySelector('.hand img')?.naturalWidth > 0"), 10))
-shoot("app-pen-note")
+shoot("app-pen-note.png")
 
 
 def hotkey():
