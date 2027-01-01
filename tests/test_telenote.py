@@ -832,7 +832,7 @@ class ChromeMode(unittest.TestCase):
         page, asked = mock.MagicMock(), []
         page.addresses.return_value = []
         page.text.side_effect = lambda: (
-            '{"id": "%s", "body": "done"}' % asked[1][1] if len(asked) > 1 and asked[0][0] != "never" else chrome_engine.REFUSED)
+            '{"id": "%s", "body": "done"}' % asked[1][1] if len(asked) > 1 and asked[0][0] != "never" else "Skip\nHere are top web results for exploring this topic:\nA site")
 
         @contextmanager
         def chrome():
@@ -845,6 +845,24 @@ class ChromeMode(unittest.TestCase):
             asked.clear()
             with self.assertRaises(net.NetError):
                 chrome_engine.answer(["never", "never"], print)
+
+    def test_a_drawing_has_more_than_one_wording(self):
+        seen = []
+
+        def answer(prompts, notify=None, limit=0):
+            seen.extend(p("tn1") if callable(p) else p for p in prompts)
+            return {"body": "Flow\nOrder -> Pay\nPay -> Ship", "notes": []}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(chrome_engine, "answer", answer):
+            app = App(Store(folder), {})
+            self.assertEqual(app.request({"visualize": {"want": "an online order"}})["text"], "Order -> Pay\nPay -> Ship")
+            self.assertEqual(len(set(seen)), 3)
+            self.assertTrue(all("an online order" in p for p in seen))
+            seen.clear()
+            app.request({"visualize": {"want": "add a refund", "now": "Order -> Pay"}})
+            self.assertEqual(len(set(seen)), 2)
+            self.assertTrue(all("add a refund" in p and "Order -> Pay" in p for p in seen))
+        self.assertTrue(chrome_engine.refused_in("No response available for this search", "x"))
+        self.assertFalse(chrome_engine.refused_in("All good", "x"))
 
     def test_asks_again_when_google_is_silent(self):
         page, asked, shown = mock.MagicMock(), [], []

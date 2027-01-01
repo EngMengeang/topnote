@@ -44,7 +44,7 @@ def answer(prompts, notify=None, limit=0):
     time.sleep(slow["wait"])
     if slow["fail"]:
         return {"body": "I cannot draw that.", "notes": []}
-    return {"body": "Order -> Pay -> Ship\nPay -> Cancel" if prompts[0].startswith(chat.DRAW[:40]) else "It is on Monday.", "notes": [1]}
+    return {"body": "Order -> Pay -> Ship\nPay -> Cancel" if str(prompts[0]).startswith(chat.STEPS[:40]) else "It is on Monday.", "notes": [1]}
 
 
 opened, video = [], {"id": "aaaaaaaaaaa", "title": "A song", "by": "Band", "length": "3:20", "list": False}

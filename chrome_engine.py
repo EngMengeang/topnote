@@ -237,7 +237,12 @@ def ask(page, prompt):
 QUIET = 25  # seconds without any new text before asking again
 
 
-REFUSED = "no response available for this search"  # Google says this at once, often only because of the wording
+REFUSED = ("no response available for this search",  # Google says this at once, often only because of the wording
+           "here are top web results for exploring this topic")  # or it only searches
+
+
+def refused_in(text, prompt):
+    return any(words in text.lower() and words not in prompt.lower() for words in REFUSED)
 
 
 def organize(draft, folders, notify):
@@ -247,13 +252,14 @@ def organize(draft, folders, notify):
 
 
 def answer(prompts, notify=None, limit=120):
-    """An answer for the chat: {"body": text, "notes": [numbers of the notes it used]}. The first prompt that works counts.
+    """An answer for the chat: {"body": text, "notes": [numbers of the notes it used]}. The first prompt that works counts;
+    one that is a function gets the id and writes its own form.
     Without notify, it gives up instead of asking the user to do something."""
     nonce = "tn" + uuid.uuid4().hex[:8]
     form = ("\n\nReply with one code block holding only a JSON object, with these keys: "
             f'"id" (the text {nonce}), "body" (a string: your whole answer) and '
             '"notes" (a list with the numbers of the notes you used, or an empty list).')
-    return converse([p + form for p in prompts], nonce, notify, limit)
+    return converse([p(nonce) if callable(p) else p + form for p in prompts], nonce, notify, limit)
 
 
 def converse(prompts, nonce, notify, limit=120):
@@ -272,7 +278,7 @@ def converse(prompts, nonce, notify, limit=120):
                     return note
                 if text != seen:
                     seen, changed = text, time.monotonic()
-                refused = REFUSED in text and REFUSED not in prompt
+                refused = refused_in(text, prompt)
                 if refused and not others:
                     raise net.NetError("Google had no answer this time. Try other words")
                 if refused or (not asked and not needs_human(page) and time.monotonic() - changed > QUIET):

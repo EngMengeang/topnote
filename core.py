@@ -199,7 +199,10 @@ class App:
             if self.env.get("GEMINI_API_KEY"):
                 said = gemini.answer(prompt, self.env["GEMINI_API_KEY"], self.env.get("GEMINI_MODEL") or "gemini-3.8-flash")
             else:
-                said = chrome_engine.answer([prompt, prompt], lambda text: setattr(self, "chat_notice", text))
+                first, second = chat.draw_prompts(want, now)
+                # for a new drawing, also as a note to organize, which Google answers best
+                note = [lambda nonce: chrome_engine.build_prompt(f"A process, with all its steps in the Flow section: {want}", [], nonce)] if not now else []
+                said = chrome_engine.answer([first, *note, second], lambda text: setattr(self, "chat_notice", text))
         except net.NetError as e:
             return {"failed": f"The AI did not answer. {e}."}
         finally:
