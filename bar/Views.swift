@@ -207,11 +207,9 @@ struct Sheet: View {
     var moved: () -> Void
 
     var body: some View {
-        let z = model.zoom
         GeometryReader { all in
-        let side = model.sideWidth(in: all.size.width - (model.full ? 42 * z : 0))
+        let side = model.sideWidth(in: all.size.width)
         HStack(spacing: 0) {
-            Color(model.listHidden ? .clear : Theme.side).frame(width: model.full ? 42 * z : 0).background(DragArea(moved: moved))  // for the logo
             Shelf(model: model, moved: moved).frame(width: side)
                 .frame(width: model.listHidden ? 0 : side, alignment: .trailing).clipped()
                 .disabled(model.listHidden).allowsHitTesting(!model.listHidden).accessibilityHidden(model.listHidden)
@@ -402,7 +400,7 @@ struct Writing: View {
                 .clipped()
             footer
         }
-        .background { Backdrop(style: model.style).padding(.leading, model.full && model.listHidden ? -42 * z : 0) }
+        .background { Backdrop(style: model.style) }
     }
 
     // Where you are, and what you can do with this page.

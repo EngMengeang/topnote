@@ -383,16 +383,17 @@ func drive(_ bar: Bar) {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
             bar.set(open: true); wait(0.7)
             let usual = panel.frame, area = panel.screen!.visibleFrame, logo = bar.logo
+            func gone() -> Bool { logo.alphaValue < 0.01 && logo.ignoresMouseEvents }
             press(model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)"); wait(0.6); shoot("full")
             check("one click fills the screen", model.full && panel.frame == area)
-            check("the logo is inside, at the top left", logo.frame.minX >= area.minX && logo.frame.maxX < area.minX + 60 && logo.frame.maxY <= area.maxY)
+            check("no logo beside it", gone())
             type("full page"); check("you can type there", model.page.string == "full page")
             _ = bar.shortcut("\\"); wait(0.5); shoot("full-alone"); _ = bar.shortcut("\\"); wait(0.4)
             bar.remember(); bar.resized(); model.close(); wait(0.7)
-            check("closing brings the small bar back", !model.open && panel.frame.width == 240 && logo.frame.maxX <= panel.frame.minX + 1)
+            check("closing brings the small bar back", !model.open && panel.frame.width == 240 && logo.alphaValue == 1 && !logo.ignoresMouseEvents && logo.frame.maxX <= panel.frame.minX + 1)
             bar.set(open: true); wait(0.7); check("it opens full again", panel.frame == area)
             press(model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)"); wait(0.6)
-            check("the same button gives your size and place back", !model.full && panel.frame == usual && logo.frame.maxX <= panel.frame.minX + 1); shoot("full-after")
+            check("the same button gives your size and place back", !model.full && panel.frame == usual && gone()); shoot("full-after")
         },
         "chat": {
             func shoot(_ name: String) { let task = Process(); task.launchPath = "/usr/sbin/screencapture"; task.arguments = ["-x", "-o", "-l\(panel.windowNumber)", pictures + "/" + name + ".png"]; try? task.run(); task.waitUntilExit() }
@@ -1063,7 +1064,7 @@ model.into = "Computer Vision"; wait(0.2); shoot("into-picked"); check("the page
             check("the logo follows when you move it", logo.frame.maxX <= panel.frame.minX + 1 && logo.frame.maxX > panel.frame.minX - 4 && abs(logo.frame.midY - panel.frame.midY) < 1.5)
             bar.anchor = NSPoint(x: panel.screen!.visibleFrame.minX, y: panel.frame.maxY); bar.layout()
             check("there is room for it at the edge of the screen", logo.frame.minX >= panel.screen!.visibleFrame.minX); bar.resetPosition()
-            bar.set(open: true); wait(0.6); check("the logo stands left of the open window", logo.isVisible && logo.frame.maxX <= panel.frame.minX + 1 && logo.frame.maxY <= panel.frame.maxY + 1); type("still works"); check("you can type after it", page.string == "still works" && page.window?.firstResponder === page)
+            bar.set(open: true); wait(0.6); check("the open window has no logo beside it", logo.alphaValue < 0.01 && logo.ignoresMouseEvents); type("still works"); check("you can type after it", page.string == "still works" && page.window?.firstResponder === page)
             model.close(); wait(0.6); slowly = 12
             bar.set(open: true)
             for i in 1...5 { wait(0.42); let task = Process(); task.launchPath = "/usr/sbin/screencapture"

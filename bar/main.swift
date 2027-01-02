@@ -209,6 +209,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.minSize = area.size
             return area
         }
+        let room = open ? 0 : room  // for the logo
         var wanted = open ? NSSize(width: size.width * z, height: size.height * z) : NSSize(width: 240 * z, height: 26 * z)
         wanted = NSSize(width: min(wanted.width, area.width - room).rounded(), height: min(wanted.height, area.height).rounded())
         let top = screen == nil ? NSPoint(x: area.midX, y: area.maxY - 2) : anchor!
@@ -230,7 +231,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frame = place(open: model.open)
         model.pillFrame = pill(in: frame)
         panel.setFrame(frame, display: true)
-        edges.room = room
+        edges.room = model.open ? 0 : room
         seatLogo()
         panel.invalidateShadow()
     }
@@ -241,7 +242,6 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         gliding = true
         model.full.toggle()
         let frame = place(open: true), still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        glide(to: seat(frame, open: true), 0.3)
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = still ? 0 : 0.3
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.15, 1)
@@ -253,24 +253,24 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         })
     }
 
-    // The logo stands free, just left of the bar or of the open window. On a full screen it is inside.
+    // The logo stands free, just left of the small bar. An open window does not need it: it fades away, and comes back when you close.
     var room: CGFloat { 42 * model.zoom }
-    func seat(_ frame: NSRect, open: Bool) -> NSRect {
-        let z = model.zoom, middle = open ? frame.maxY - 27 * z : frame.midY
-        return NSRect(x: (open && model.full ? frame.minX + 4 * z : frame.minX - room).rounded(), y: (middle - 25 * z).rounded(), width: room, height: (50 * z).rounded())
+    func seat(_ bar: NSRect) -> NSRect {
+        let z = model.zoom
+        return NSRect(x: (bar.minX - room).rounded(), y: (bar.midY - 25 * z).rounded(), width: room, height: (50 * z).rounded())
+    }
+    private func showLogo(_ on: Bool) {
+        logo.ignoresMouseEvents = !on
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return logo.alphaValue = on ? 1 : 0 }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = on ? 0.26 : 0.14
+            logo.animator().alphaValue = on ? 1 : 0
+        }
     }
     @objc func seatLogo() {
-        guard !gliding else { return }
-        let wanted = seat(panel.frame, open: model.open)
+        guard !gliding, !model.open else { return }
+        let wanted = seat(panel.frame)
         if logo.frame != wanted { logo.setFrame(wanted, display: true) }
-    }
-    private func glide(to frame: NSRect, _ time: Double) {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return logo.setFrame(frame, display: true) }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = time
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.15, 1)
-            logo.animator().setFrame(frame, display: true)
-        }
     }
 
     // The window's shadow follows its shape while that changes.
@@ -311,7 +311,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.setFrame(frame, display: true)
             } else { _ = place(open: true) }
             animate(0.36, { self.model.open = true }, then: { [self] in settled = moving; gliding = false; seatLogo() })
-            glide(to: seat(place(open: true), open: true), 0.36)
+            showLogo(false)
             arrange()
             #if !UITEST
             NSApp.activate(ignoringOtherApps: true)  // without this, keys can stay with the other app
@@ -327,7 +327,8 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 arrange()
                 layout()
             })
-            glide(to: seat(place(open: false), open: false), 0.26)
+            logo.setFrame(seat(place(open: false)), display: true)
+            showLogo(true)
             if NSApp.isActive, let app = before {  // back to what you were doing
                 NSApp.yieldActivation(to: app)
                 app.activate()
