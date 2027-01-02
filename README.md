@@ -111,12 +111,11 @@ Your notes are kept in another folder, so they are safe. Settings shows your ver
 - Notes are ordinary text files on your computer, in `Documents/TopNote`. You can choose another folder in Settings.
 - When you use the AI, the text of that note or question is sent to Google. Notes saved with `/private` and password files are not.
 - What you write by hand stays on your computer. The AI cannot see it or read it.
-- **Phone or iPad** works over your own Wi-Fi, without encryption. The code opens only that one drawing, and stops working when you press **Done**. Do not use it on public Wi-Fi.
+- **Phone or iPad** works over your own Wi-Fi, without encryption. The code opens only that one drawing, for the first device that scans it, and stops working when you press **Done**. Do not use it on public Wi-Fi.
 - TopNote also looks for passwords in ordinary text and hides them, but it can miss one. Use `/account` for logins.
 - Password files are plain text on your computer, not encrypted. A note's PDF shows its logins unless you turn that off in Settings.
 - TopNote answers only its own window, with a new secret key each time it starts. Nothing on the internet or your Wi-Fi can reach your notes.
 - The hidden Chrome it uses for the AI has no open port, so other programs cannot steer your signed-in Google window.
-- Writing from a phone or iPad works only while that paper is open, for the first device that scans the code. It is not encrypted, so use it on your own Wi-Fi.
 - Nothing can protect files on a computer that already has a virus. Keep the computer updated, and turn on FileVault (Mac) or device encryption (Windows).
 - Found a security problem? Please tell me through [GitHub issues](https://github.com/EngMengeang/topnote/issues), without the details, and I will contact you.
 - **Never share your `chrome-profile` folder.** It holds your Google login.
