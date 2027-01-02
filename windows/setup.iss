@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6D7A1E0B-3B7B-4C39-9C55-7F0B1C8E2A41}
 AppName=TopNote
-AppVersion=2.3
+AppVersion=2.4
 AppPublisher=EngMengeang
 AppPublisherURL=https://github.com/EngMengeang/topnote
 DefaultDirName={localappdata}\Programs\TopNote

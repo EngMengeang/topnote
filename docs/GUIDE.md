@@ -37,6 +37,7 @@ In the Windows app, Ctrl+Shift+Space opens and hides TopNote from any program; s
   rough note is in `.removed_drawing`; a new pipeline offers to bring it back.
 - Writing saves by itself. Command+Return organizes it, then makes the PDF.
 - Drag the edge between the notes and the page to make that side wider, for example for a video. Double-click it for the usual width.
+- On a Mac, the red and yellow buttons both make TopNote small again: the black bar, or only the logo. The green one fills the screen. To quit, press Command+Q, or right-click TopNote in the Dock and choose Quit.
 - Resize it from any side or corner. Command+0 goes back to the normal size.
 - Commands: type `/` at the start of a line
 - On top, behind other windows, or hidden with only the logo left: the three buttons under your notes.

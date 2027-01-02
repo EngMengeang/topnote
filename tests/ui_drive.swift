@@ -384,13 +384,16 @@ func drive(_ bar: Bar) {
             bar.set(open: true); wait(0.7)
             let usual = panel.frame, area = panel.screen!.visibleFrame, logo = bar.logo
             func gone() -> Bool { logo.alphaValue < 0.01 && logo.ignoresMouseEvents }
+            let red = spots["Close (Esc)"] ?? .zero, yellow = spots["Make it small (⌘M)"] ?? .zero, green = spots["Full screen (⌃⌘F)"] ?? .zero
+            check("red, yellow and green are at the top left", red.minX > 0 && red.maxX < yellow.minX && yellow.maxX < green.minX && green.maxX < 90 && green.maxY < 50)
+            command("m"); wait(0.7); check("⌘M makes it small", !model.open); bar.set(open: true); wait(0.7)
             press(model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)"); wait(0.6); shoot("full")
             check("one click fills the screen", model.full && panel.frame == area)
             check("no logo beside it", gone())
             type("full page"); check("you can type there", model.page.string == "full page")
             _ = bar.shortcut("\\"); wait(0.5); shoot("full-alone"); _ = bar.shortcut("\\"); wait(0.4)
-            bar.remember(); bar.resized(); model.close(); wait(0.7)
-            check("closing brings the small bar back", !model.open && panel.frame.width == 240 && logo.alphaValue == 1 && !logo.ignoresMouseEvents && logo.frame.maxX <= panel.frame.minX + 1)
+            bar.remember(); bar.resized(); press("Make it small (⌘M)"); wait(0.7)
+            check("the yellow button brings the small bar back", !model.open && panel.frame.width == 240 && logo.alphaValue == 1 && !logo.ignoresMouseEvents && logo.frame.maxX <= panel.frame.minX + 1)
             bar.set(open: true); wait(0.7); check("it opens full again", panel.frame == area)
             press(model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)"); wait(0.6)
             check("the same button gives your size and place back", !model.full && panel.frame == usual && gone()); shoot("full-after")

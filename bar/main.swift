@@ -175,7 +175,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func shortcut(_ key: String) -> Bool {
         guard model.open else { return false }
-        if model.welcoming && !["w", "full"].contains(key) { return key != "q" }
+        if model.welcoming && !["w", "m", "full"].contains(key) { return key != "q" }
         if model.working != nil && [",", "f", "k"].contains(key) { return true }
         if model.finding && ["\r", "1", "2", "3", "n", ",", "\\"].contains(key) { model.endFind() }
         switch key {
@@ -190,7 +190,7 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "]": model.goAhead()
         case "\\": model.toggleList()
         case "full": fill()
-        case "w": model.close()
+        case "w", "m": model.close()
         case "=", "+": bigger()
         case "-": smaller()
         case "0": normalSize()

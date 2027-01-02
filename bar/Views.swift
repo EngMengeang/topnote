@@ -221,7 +221,7 @@ struct Sheet: View {
         .animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.28), value: model.listHidden)
         }
         .overlay { ZStack { if model.finding { Finder(model: model).transition(.opacity) } }.animation(.easeOut(duration: 0.12), value: model.finding) }
-        .overlay { ZStack { if model.welcoming { Welcome(model: model).transition(.opacity) } }.animation(.easeOut(duration: 0.15), value: model.welcoming) }
+        .overlay { ZStack { if model.welcoming { Welcome(model: model).overlay(alignment: .topLeading) { Lights(model: model).padding(.leading, 14 * model.zoom).padding(.top, 8 * model.zoom) }.transition(.opacity) } }.animation(.easeOut(duration: 0.15), value: model.welcoming) }
         .background(Color(Theme.sheet))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color(Theme.edge)))
@@ -408,6 +408,7 @@ struct Writing: View {
         let z = model.zoom
         return HStack(spacing: 2 * z) {
             if model.listHidden {
+                Lights(model: model).padding(.trailing, 10 * z)
                 Tool(symbol: "sidebar.left", name: "Show your notes (⌘\\)", z: z) { model.toggleList() }
                 Tool(symbol: "square.and.pencil", name: "New note (⌘N)", z: z) { model.write() }.disabled(model.working != nil).padding(.trailing, 4 * z)
             }
@@ -438,9 +439,6 @@ struct Writing: View {
                 }
                 more
             }
-            Tool(symbol: model.full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                 name: model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)", z: z) { model.fill() }
-            Tool(symbol: "xmark", name: "Close (Esc)", z: z) { model.close() }
         }
         .font(.system(size: 13 * z)).lineLimit(1).frame(height: 28 * z)
     }
@@ -656,6 +654,32 @@ struct Writing: View {
 
 // MARK: your notes, on the left
 
+// The red, yellow and green buttons every Mac window has. Their signs show when you point at them.
+struct Lights: View {
+    @ObservedObject var model: Model
+    @StateObject private var hover = Flag()
+
+    var body: some View {
+        HStack(spacing: 8 * model.zoom) {
+            light(0xff5f57, "xmark", "Close (Esc)") { model.close() }
+            light(0xfebc2e, "minus", "Make it small (⌘M)") { model.close() }
+            light(0x28c840, model.full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", model.full ? "Leave full screen (⌃⌘F)" : "Full screen (⌃⌘F)") { model.fill() }
+        }
+        .onHover { hover.on = $0 }
+    }
+
+    private func light(_ color: Int, _ sign: String, _ name: String, _ run: @escaping () -> Void) -> some View {
+        let z = model.zoom
+        return Button(action: run) {
+            Circle().fill(Color(rgb(color))).overlay(Circle().strokeBorder(.black.opacity(0.14), lineWidth: 0.5))
+                .overlay { if hover.on { Image(systemName: sign).font(.system(size: 7 * z, weight: .heavy)).foregroundStyle(.black.opacity(0.6)) } }
+                .frame(width: 12 * z, height: 12 * z)
+                .frame(height: 26 * z).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(name).accessibilityLabel(name).spot(name)
+    }
+}
+
 struct Tool: View {
     var symbol: String, name: String, z: CGFloat, color: NSColor? = nil
     var run: () -> Void
@@ -766,12 +790,18 @@ struct Shelf: View {
         let z = model.zoom
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2 * z) {
+                Lights(model: model)
+                Spacer(minLength: 2 * z)
+                Tool(symbol: "sidebar.left", name: "Hide your notes (⌘\\)", z: z) { model.toggleList() }
+            }
+            .padding(EdgeInsets(top: 8 * z, leading: 14 * z, bottom: 0, trailing: 8 * z))
+            .background(DragArea(moved: moved))
+            HStack(spacing: 2 * z) {
                 Tabs(model: model, player: model.player)
                 Spacer(minLength: 2 * z)
                 Tool(symbol: "magnifyingglass", name: "Search (⌘F)", z: z) { model.searchFocus += 1 }.disabled(model.working != nil)
-                Tool(symbol: "sidebar.left", name: "Hide your notes (⌘\\)", z: z) { model.toggleList() }
             }
-            .padding(EdgeInsets(top: 8 * z, leading: 8 * z, bottom: 4 * z, trailing: 8 * z))
+            .padding(EdgeInsets(top: 4 * z, leading: 8 * z, bottom: 4 * z, trailing: 8 * z))
             .background(DragArea(moved: moved))
             if model.tab == .chat { ChatView(model: model).disabled(model.working != nil) }
             if model.tab == .youtube { TubeView(model: model, player: model.player) }
@@ -990,7 +1020,7 @@ struct Row<Content: View>: View {
 struct Help: View {
     @ObservedObject var model: Model
     private let keys = [("Open or close", "⌥ Space"), ("Organize, or make the PDF", "⌘ Return"), ("Rough note", "⌘N"), ("Search", "⌘F"), ("Home, Chat, YouTube", "⌘1  ⌘2  ⌘3"), ("Back, and forward", "⌘[   ⌘]"), ("Hide or show your notes", "⌘ \\"), ("Full screen", "⌃⌘F"),
-                        ("Settings", "⌘,"), ("Text size", "⌘+   ⌘−   ⌘0"), ("Close", "Esc")]
+                        ("Settings", "⌘,"), ("Text size", "⌘+   ⌘−   ⌘0"), ("Close, or make it small", "Esc   ⌘M")]
     var body: some View {
         let z = model.zoom
         ScrollView {
