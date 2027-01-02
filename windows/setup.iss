@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6D7A1E0B-3B7B-4C39-9C55-7F0B1C8E2A41}
 AppName=TopNote
-AppVersion=2.4
+AppVersion=2.5
 AppPublisher=EngMengeang
 AppPublisherURL=https://github.com/EngMengeang/topnote
 DefaultDirName={localappdata}\Programs\TopNote
@@ -27,6 +27,8 @@ Source: "..\build\TopNote\*"; DestDir: "{app}"; Flags: recursesubdirs ignorevers
 [Icons]
 Name: "{autoprograms}\TopNote"; Filename: "{app}\TopNote.exe"
 Name: "{autodesktop}\TopNote"; Filename: "{app}\TopNote.exe"
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "TopNote"; Flags: uninsdeletevalue dontcreatekey
 [Run]
 Filename: "{app}\TopNote.exe"; Parameters: "--prepare"; StatusMsg: "Getting TopNote ready..."; Flags: runhidden
 Filename: "{app}\TopNote.exe"; Description: "Open TopNote"; Flags: nowait postinstall skipifsilent

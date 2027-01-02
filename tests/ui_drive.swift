@@ -267,6 +267,12 @@ func drive(_ bar: Bar) {
             style.openPDF = false; model.showSettings(false); command("\r")
             check("the PDF can stay closed", opened.isEmpty && model.message?.good == true); picture("pdf-closed")
             model.message = nil; style.openPDF = true; command(",")
+            style.use(Ready.all.first { $0.name == "Lagoon" }!); style.letters = .hand; style.small = .behind; style.noteOnTop = false; style.openPDF = false; model.autoSuggest = true; model.changeZoom(0.2)
+            let later = Style(), store = UserDefaults.standard
+            check("every choice is kept", later.look == .light && later.paper.name == "Teal" && later.lines == .dots && later.letters == .hand && later.small == .behind && !later.noteOnTop && !later.openPDF && !later.auto && store.bool(forKey: "autoSuggest"))
+            check("and the text size", model.zoom > 1.1 && store.dictionaryRepresentation().contains { ($0.value as? Double).map { abs($0 - Double(model.zoom)) < 0.001 } == true })
+            model.autoSuggest = false; style.small = .onTop; style.noteOnTop = true; style.openPDF = true; model.resetLook(); settle()
+            check("Reset puts look and size back", style.ready?.name == "Simple" && model.zoom == 1)
             answer = root; model.chooseFolder(); settle()
             check("the same folder is refused", model.message?.text.contains("already") == true && model.message!.buttons.isEmpty)
             answer = other; model.chooseFolder(); settle(); picture("move")

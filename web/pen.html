@@ -34,7 +34,9 @@ $("done").append(ico("back"),"Done");for(const n of ["undo","redo","clear"])$(n)
 // ---- tools
 const KIT={pen:{name:"Pen",colors:{Black:"#1d1d1f",Blue:"#1f5fd0",Red:"#c0362c",Green:"#2c8a4b",Purple:"#7a3fc0"},sizes:[2.5,5,9]},marker:{name:"Highlighter",colors:{Yellow:"#ffd400",Green:"#5fd35f",Pink:"#ff6fa8",Blue:"#55b7ff",Orange:"#ff9a3c"},sizes:[18,30,46]},eraser:{name:"Eraser",colors:{},sizes:[]}};
 const mine={tool:"pen",pen:["#1d1d1f",5],marker:["#ffd400",30]};
-function tools(){const kind=mine.tool==="eraser"?mine.last||"pen":mine.last=mine.tool,t=KIT[kind],press=(b,on)=>{b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);b.setAttribute("aria-label",b.title);return b};
+try{const k=JSON.parse(localStorage.penKit||"{}");for(const t of ["pen","marker"])if(Object.values(KIT[t].colors).includes(k[t]?.[0])&&KIT[t].sizes.includes(k[t]?.[1]))mine[t]=k[t];if(k.tool==="marker")mine.tool="marker"}catch{}  // the pen you used last, on this device
+function tools(){try{localStorage.penKit=JSON.stringify({tool:mine.tool==="eraser"?mine.last:mine.tool,pen:mine.pen,marker:mine.marker})}catch{}
+ const kind=mine.tool==="eraser"?mine.last||"pen":mine.last=mine.tool,t=KIT[kind],press=(b,on)=>{b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);b.setAttribute("aria-label",b.title);return b};
  $("tools").replaceChildren(...Object.entries(KIT).map(([k,v])=>press(mk("button",{title:v.name,onclick:()=>{mine.tool=k;tools()}},ico(k)),k===mine.tool)));
  $("colors").replaceChildren(...Object.entries(t.colors).map(([n,c])=>{const i=mk("i");i.style.background=c;return press(mk("button",{className:"dot",title:n,onclick:()=>{mine[kind][0]=c;tools()}},i),mine[kind][0]===c)}));
  $("sizes").replaceChildren(...t.sizes.map((w,n)=>{const i=mk("i");i.style.width=i.style.height=[5,9,14][n]+"px";return press(mk("button",{className:"size",title:["Thin","Medium","Thick"][n],onclick:()=>{mine[kind][1]=w;tools()}},i),mine[kind][1]===w)}));

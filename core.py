@@ -23,6 +23,7 @@ import picker
 import pipeline
 import rename
 import secrets_guard
+import startup
 from settings import Settings, VERSION
 from storage import Store, safe_name
 
@@ -298,14 +299,17 @@ class App:
             self.settings.set("on_top", wanted["on_top"])
         if "on_top" in wanted or (wanted.get("start") and self.settings["on_top"]):
             ontop.put(self.settings["on_top"])
-        return {"settings": {"version": VERSION, "folder": str(self.store.root), "pdf_logins": self.settings["pdf_logins"], "on_top": self.settings["on_top"] if ontop.can else None}}
+        login.over = ontop.can and self.settings["on_top"]
+        if isinstance(wanted.get("startup"), bool):
+            startup.put(wanted["startup"])
+        return {"settings": {"version": VERSION, "folder": str(self.store.root), "pdf_logins": self.settings["pdf_logins"], "on_top": self.settings["on_top"] if ontop.can else None, "startup": startup.on()}}
 
     def change_folder(self, reply, chosen, sure):
         """First say where the notes would go; move them when the user is sure."""
         try:
             target = move.plan(self.store.root, chosen)
             if not sure:
-                return {"target": str(target)}
+                return {"target": str(target), "online": move.online(target)}
             clean = move.move(self.store.root, target, lambda: self.settings.set("folder", str(target)))
         except move.MoveError as e:
             reply.say(str(e))

@@ -24,12 +24,15 @@ import gemini
 import move
 import net
 import notes as library
+import login
 import ontop
 import pdf
 import picker
 import pretend
 import secrets_guard
 import server as bar_server
+import settings
+import startup
 import trash
 from core import App
 from settings import Settings
@@ -807,6 +810,48 @@ class WindowSettings(Base):
             self.assertEqual(put.call_args_list, [mock.call(True), mock.call(True)])
         with mock.patch.object(ontop, "can", False):
             self.assertIsNone(self.app.request({"settings": {}})["settings"]["on_top"])
+
+
+    def test_google_is_above_topnote(self):
+        with mock.patch.object(ontop, "can", True), mock.patch.object(ontop, "put"), mock.patch.object(login, "over", False):
+            self.app.request({"settings": {"on_top": True}})
+            self.assertTrue(login.over)
+            self.app.request({"settings": {"on_top": False}})
+            self.assertFalse(login.over)
+
+    def test_choices_are_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "new" / "settings.json"
+            for name, value in (("pdf_logins", False), ("on_top", True), ("folder", "/some/ខ្មែរ")):
+                settings.Settings(file).set(name, value)
+                self.assertEqual(settings.Settings(file)[name], value)
+            file.write_text('{"pdf_logins": "no", "on_top": 1, "other": 2}', encoding="utf-8")  # damaged: the usual choices
+            self.assertEqual(settings.Settings(file).values, settings.DEFAULTS)
+
+    def test_folders_on_the_internet(self):
+        for path, online in (("/Users/a/OneDrive - School/Notes", True), ("/Users/a/Library/CloudStorage/X", True), ("/home/a/Dropbox", True), ("/Users/a/Documents/TopNote", False)):
+            self.assertIs(move.online(path), online, path)
+
+    @unittest.skipUnless(os.name == "nt", "Windows keeps it in the registry")
+    def test_open_with_the_computer(self):
+        import winreg
+        place = r"Software\TopNoteTest"
+        with mock.patch.object(startup, "can", True), mock.patch.object(startup, "APP", r"C:\My ឯកសារ\TopNote.exe"), mock.patch.object(startup, "HOME", place):
+            self.assertIs(startup.on(), False)
+            startup.put(True)
+            self.assertIs(startup.on(), True)
+            self.assertEqual(startup._value(r"\Run"), '"C:\\My ឯកសារ\\TopNote.exe" --login')
+            approved = place + r"\Explorer\StartupApproved\Run"
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, approved) as k:
+                winreg.SetValueEx(k, "TopNote", 0, winreg.REG_BINARY, b"\x03" + bytes(11))
+            self.assertIs(startup.on(), False)  # turned off in Task Manager
+            startup.put(True)
+            self.assertIs(startup.on(), True)
+            startup.put(False)
+            startup.put(False)
+            self.assertIs(startup.on(), False)
+        for key in (approved, place + r"\Explorer\StartupApproved", place + r"\Explorer", place + r"\Run", place):
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
 
 
 class ChooseFolder(Base):

@@ -18,6 +18,7 @@ _door = threading.Lock()
 _wish = threading.Event()  # "I have signed in" or "Cancel" was clicked
 _now = {"state": "", "said": "", "cancel": False}
 _proc = None  # the browser with Google's page
+over = False  # TopNote stays above other windows (Windows): then Google's page must too
 _old = set()  # what the browser wrote down the last time
 ARRIVED = (b"google.com/search?hl=en&q=TopNote+is+connected", b"google.com/sorry/")  # the last page, or a check for a human in front of it
 
@@ -75,7 +76,7 @@ def _front():
             if title:
                 if user.IsIconic(window):
                     user.ShowWindow(window, 9)
-                for place in (-1, -2):  # above all, then like the others: it stays in front of them
+                for place in (-1,) if over else (-1, -2):  # above all, then like the others: it stays in front of them
                     user.SetWindowPos(window, wintypes.HWND(place), 0, 0, 0, 0, 0x43)
                 user.SetForegroundWindow(window)
     elif sys.platform == "darwin":
@@ -146,9 +147,12 @@ def _run(other):
         proc = _proc = subprocess.Popen([cdp.find_browser(), f"--user-data-dir={engine.PROFILE}", "--no-first-run", "--no-default-browser-check",
                                  "--disable-background-mode", "--window-size=980,800", "--new-window", ADDRESS],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        through = False
+        through = raised = False
         while proc.poll() is None and not _wish.wait(0.7) and not through:
             through = _through(proc)
+            if os.name == "nt" and over and not raised and any(title for _, title in _windows(proc.pid)):
+                raised = True
+                _front()
         closed = proc.poll() is not None
         if not _now["cancel"]:
             _now["state"] = "checking"

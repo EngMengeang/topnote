@@ -1,6 +1,7 @@
 """Uses the Windows and Linux window like a person would, in a hidden browser. The AI is a pretend one. Run: python tests/web_check.py [picture folder]"""
 import base64
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -433,6 +434,47 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     shoot("web-picture")
     js("[...$('prefs').querySelectorAll('button')].find(b => b.textContent === 'Reset the look').click()")
     check("Reset removes it", js("return !localStorage.picture && !$('prefs').querySelector('.opt img') && now().name === 'Simple'"))
+    # every switch and button, clicked as a person does, and still there after a new start
+    flip = lambda name: js(f"const l = [...$('prefs').querySelectorAll('.flip')].find(l => l.textContent.startsWith({json.dumps(name)})); l.click(); return l.querySelector('input').checked")
+    for name in ("Light", "Dark", "Same as computer"):
+        js(f"[...$('prefs').querySelectorAll('.pair button')].find(b => b.textContent === '{name}').click()")
+        check(f"theme {name}", js("return $('prefs').querySelector('.pair .on').textContent + ' ' + isDark()") == f"{name} {str(name == 'Dark').lower()}")
+    js("for (let i = 0; i < 3; i++) $('prefs').querySelector('[aria-label=Bigger]').click()")
+    check("text size", js("return $('prefs').querySelector('.step span').textContent + getComputedStyle(S.parts[0].area).fontSize") == "120%18px")
+    js("for (let i = 0; i < 30; i++) $('prefs').querySelector('[aria-label=Smaller]').click()")
+    check("text size has an end", js("return localStorage.size") == "12")
+    check("no logins in PDFs", flip("Show real logins") is False and until("line.then(() => 1)") and bool(settle()) and app.settings["pdf_logins"] is False)
+    with mock.patch.object(app, "change_settings", side_effect=OSError("disk full")):
+        flip("Show real logins")
+        check("a switch that was not saved goes back, and says so", until("$('box').textContent.includes('could not save') && ![...$('prefs').querySelectorAll('.flip')].find(l => l.textContent.startsWith('Show real')).querySelector('input').checked"))
+        js("$('box').hidden = true")
+    check("PDFs stay closed", flip("Open when ready") is False and js("return localStorage.keepPDF === '1'"))
+    check("videos for the note", flip("Suggest videos") is True and js("return localStorage.suggest === '1' && $('suggest').checked"))
+    check("nothing that only Windows can do", js("return $('prefs').textContent.includes('Keep TopNote on top')") == (os.name == "nt") and js("return !$('prefs').textContent.includes('turn on my computer')"))
+    js("use({mode: 'Dark', paper: 'Teal', lines: 'Margin', letters: 'Round'}); leave(); location.reload()")
+    time.sleep(.5)
+    check("everything is kept after a new start", until("typeof S !== 'undefined' && S.ready") and js("const n = now(); return [n.name, n.mode, n.paper, n.lines, n.letters, localStorage.size, document.documentElement.style.getPropertyValue('--size'), $('suggest').checked].join()") == "Your own,Dark,Teal,Margin,Round,12,12px,true" and "rgb(20, 35, 35)" in colour())
+    js("settings()")
+    until("inPrefs()")
+    check("and the switches show it", js("return [...$('prefs').querySelectorAll('.flip')].filter(l => /Show real|Open when|Suggest/.test(l.textContent)).map(l => l.querySelector('input').checked).join()") == "true,false,false")
+    for name in ("Show real logins", "Open when ready", "Suggest videos"):
+        flip(name)
+    with mock.patch.object(login, "request", side_effect=OSError("no")):
+        js("leave(); settings()")
+        check("Settings open even if the sign-in cannot be seen", until("inPrefs() && $('prefs').textContent.includes('Notes folder')"))
+    js("[...$('prefs').querySelectorAll('button')].find(b => b.textContent === 'Reset the look').click()")
+    check("Reset puts the text size back", js("return !localStorage.size && now().name") == "Simple")
+    settle()
+    for width in (520, 380):
+        page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 700, "deviceScaleFactor": 1, "mobile": False})
+        time.sleep(.2)
+        out = js("const p = $('prefs'), w = p.getBoundingClientRect().right; return [...p.querySelectorAll('*')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > w + 1).map(e => e.className + e.textContent.slice(0, 20)).join()")
+        check(f"Settings fit in {width} {out}", not out)
+        shoot(f"web-settings-{width}")
+    page.call("Emulation.setDeviceMetricsOverride", {"width": 1060, "height": 1500, "deviceScaleFactor": 1, "mobile": False})
+    time.sleep(.2)
+    shoot("web-settings-all")
+    page.call("Emulation.setDeviceMetricsOverride", {"width": 1060, "height": 700, "deviceScaleFactor": 1, "mobile": False})
     js("[...$('prefs').querySelectorAll('button')].find(b => b.textContent === 'Show the folder').click()")
     time.sleep(.2)
     check("the folder can be shown", opened[-1] == app.store.root)
@@ -590,6 +632,10 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     until("S.ink")
     time.sleep(.6)
     check("a click opens it again", inner("strokes.size") == 5)
+    inner("(mine.tool = 'marker', mine.marker = ['#55b7ff', 46], tools(), location.reload(), 1)")
+    time.sleep(1)
+    check("the pen you used last is remembered", inner("mine.tool + mine.marker.join() + strokes.size") == "marker#55b7ff,465")
+    inner("(mine.tool = 'pen', tools(), 1)")
     page.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
     check("Esc goes back", until("!S.ink"))
     js("S.parts.find(p => p.pen).box.querySelector('.gone').click()")

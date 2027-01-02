@@ -69,7 +69,7 @@ cd topnote
 **The first time,** click **Sign in with Google**. Sign in on the page that opens. It closes by itself when you are done.
 On Linux, keep the text window open while you use TopNote.
 
-On a Mac, a small black bar appears at the top of the screen. Click it, or press **Option+Space**. To have it there every day, turn on **Open TopNote when I turn on my Mac** in Settings.
+On a Mac, a small black bar appears at the top of the screen. Click it, or press **Option+Space**. To have it there every day, turn on **Open TopNote when I turn on my Mac** in Settings. On Windows, **Open TopNote when I turn on my computer** is there too, and TopNote then waits in the taskbar.
 On Windows and Linux, TopNote opens in its own window.
 
 ## Use it

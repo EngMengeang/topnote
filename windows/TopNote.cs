@@ -14,7 +14,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("TopNote")]
 [assembly: System.Reflection.AssemblyProduct("TopNote")]
-[assembly: System.Reflection.AssemblyVersion("2.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.5.0.0")]
 
 static class Program
 {
@@ -276,7 +276,8 @@ class Window : Form
             spot = new Rectangle(room.X + (room.Width - w) / 2, room.Y + (room.Height - h) / 2, w, h);
         }
         Bounds = spot;
-        if (big) WindowState = FormWindowState.Maximized;
+        if (big) WindowState = last = FormWindowState.Maximized;
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--login") > 0) WindowState = FormWindowState.Minimized;  // the computer just started: wait in the taskbar
     }
 
     void ComeUp()
@@ -386,6 +387,7 @@ class Window : Form
         if (e.CloseReason == CloseReason.WindowsShutDown)  // the computer does not wait for us
         {
             closing = true;
+            try { Keep(); } catch (Exception) { }
             var asked = view.CoreWebView2.ExecuteScriptAsync(last);
             for (var time = Stopwatch.StartNew(); !saved.Task.IsCompleted && time.ElapsedMilliseconds < 3000; Thread.Sleep(10)) Application.DoEvents();
             Finish();
@@ -399,14 +401,19 @@ class Window : Form
                 MessageBox.Show(this, "TopNote is still working on your note. Close it anyway?", "TopNote", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             if (closing) return;
             closing = true;
-            Rectangle spot = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            if (FormBorderStyle == FormBorderStyle.Sizable)
-                File.WriteAllText(looks, spot.X + " " + spot.Y + " " + spot.Width + " " + spot.Height + " " + (WindowState == FormWindowState.Maximized ? 1 : 0) + " " + (int)Math.Round(view.ZoomFactor * 100));
+            Keep();
             await view.CoreWebView2.ExecuteScriptAsync(last);
             await Task.WhenAny(saved.Task, Task.Delay(4000));
         }
         catch (Exception) { closing = true; }
         Close();
+    }
+
+    void Keep()  // where the window is, and how big everything in it is
+    {
+        if (FormBorderStyle != FormBorderStyle.Sizable) return;
+        Rectangle spot = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        File.WriteAllText(looks, spot.X + " " + spot.Y + " " + spot.Width + " " + spot.Height + " " + (last == FormWindowState.Maximized ? 1 : 0) + " " + (int)Math.Round(view.ZoomFactor * 100));
     }
 
     void Finish()

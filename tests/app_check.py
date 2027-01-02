@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -133,11 +134,27 @@ check("no black window", not user.IsWindowVisible(user.FindWindowW("ConsoleWindo
 second = subprocess.run([str(APP)], timeout=20)
 check("a second start brings up the same window", second.returncode == 0 and app.poll() is None and user.GetForegroundWindow() == user.FindWindowW(None, "TopNote"))
 
-js("send({settings: {on_top: true}})")
 top = user.FindWindowW(None, "TopNote")
+flip = lambda name: js(f"[...$('prefs').querySelectorAll('.flip')].find(l => l.textContent.startsWith('{name}')).click(); 0")
+other = Path(tempfile.mkdtemp()) / "TopNote"  # a folder window with the same name, in front
+other.mkdir()
+os.startfile(other)
+time.sleep(4)
+js("settings(); 0")
+check("Settings open", until(lambda: js("return inPrefs()"), 10))
+import startup
+startup.can, startup.APP = True, str(APP)
+flip("Open TopNote when")
+check("opens with the computer", until(startup.on, 8) and startup._value(r"\Run") == f'"{APP}" --login')
+flip("Open TopNote when")
+check("and not any more", until(lambda: not startup.on(), 8))
+shoot("app-settings.png")
+flip("Keep TopNote on top")
 check("keep on top", until(lambda: user.GetWindowLongW(top, -20) & 8, 8))
-js("send({settings: {on_top: false}})")
+flip("Keep TopNote on top")
 check("and not", until(lambda: not user.GetWindowLongW(top, -20) & 8, 8))
+js("leave(); 0")
+user.PostMessageW(user.FindWindowW("CabinetWClass", None), 0x10, 0, 0)  # the folder window
 
 # The pipeline, in the real window, with real typing. This computer has no AI: your words must stay, with the reason.
 check("nothing lies over the page", js("return $('box').hidden"))
@@ -213,13 +230,18 @@ except (OSError, KeyError) as e:
 js("api({pen: {share: false}}); 0")
 js("S.parts.filter(p => p.d).forEach(remove); 0")
 time.sleep(1)
-js("const a = S.parts[0].area; a.value = 'last words ខ្មែរ'; a.oninput(); 0")
+js("const a = S.parts[0].area; a.value = 'last words ខ្មែរ'; a.oninput(); use(READY.find(r => r.name === 'Blueprint')); localStorage.size = 18; 0")
 close()
 time.sleep(0.2)
-again = subprocess.Popen([str(APP)])  # started again at once, while it is still closing
+again = subprocess.Popen([str(APP), "--login"])  # started again at once, while it is still closing
 app.wait(40)
 check("opens again right after closing", until(lambda: look(WINDOW).evaluate("() => S.parts.length > 0"), 40))
 page = look(WINDOW)
+check("with the computer it waits in the taskbar", until(lambda: user.IsIconic(user.FindWindowW(None, "TopNote")), 8))
+subprocess.run([str(APP)], timeout=20)
+check("and a click opens it", until(lambda: not user.IsIconic(user.FindWindowW(None, "TopNote")), 8))
+check("your look is kept", js("return now().name + getComputedStyle(S.parts[0].area).fontSize") == "Blueprint18px")
+js("use(READY[0]); delete localStorage.size; look(); 0")
 check("your last words are saved", js("return text().includes('last words ខ្មែរ')"))
 js("S.dirty = false; send({text: '/cancel'}); 0")
 time.sleep(0.5)
@@ -232,6 +254,7 @@ app, page, _, _ = start([str(APP)], WINDOW)
 check("asks a new user to sign in", until(lambda: js("return helloOpen() && $('hello').textContent.includes('Sign in with Google')"), 10))
 time.sleep(0.5)
 shoot("app-sign-in.png")
+js("send({settings: {on_top: true}}); 0")
 js("$('hello').querySelector('.main').click()")
 check("the browser opens for it", until(lambda: js("return $('hello').dataset.at === 'open'"), 15))
 import login
@@ -239,6 +262,8 @@ pids = lambda: [int(x) for x in subprocess.run(["powershell", "-NoProfile", "-Co
 check("with Google's page in it", until(lambda: any("Google" in t for p in pids() for _, t in login._windows(p)), 25))
 shoot("app-sign-in-browser.png")
 google = lambda: [w for p in pids() for w, t in login._windows(p) if t]
+check("Google's page is above TopNote", until(lambda: google() and user.GetWindowLongW(google()[0], -20) & 8, 8))
+js("send({settings: {on_top: false}}); 0")
 user.ShowWindow(google()[0], 6)
 js("api({login: 'show'}); 0")
 check("Show the Google window brings it back", until(lambda: google() and not user.IsIconic(google()[0]), 8))

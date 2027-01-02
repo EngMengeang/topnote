@@ -20,6 +20,11 @@ def shown(path):
     return (path.relative_to(Path.home()) if path.is_relative_to(Path.home()) else path).as_posix()  # / on Windows too
 
 
+def online(path):
+    """Is this folder copied to the internet by another program?"""
+    return any(part.lower().startswith(("onedrive", "dropbox", "google drive", "googledrive", "my drive", "iclouddrive", "icloud drive", "cloudstorage", "mobile documents")) for part in Path(path).parts)
+
+
 def _things(folder):
     return [p for p in folder.iterdir() if p.name not in (".DS_Store", ".localized")]
 

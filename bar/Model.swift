@@ -371,7 +371,10 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         atLogin = SMAppService.mainApp.status == .enabled
     }
 
-    func setPDFLogins(_ on: Bool) { send(["settings": ["pdf_logins": on]]) { [unowned self] reply in choices(reply) } }
+    func setPDFLogins(_ on: Bool) { send(["settings": ["pdf_logins": on]]) { [unowned self] reply in
+        choices(reply)
+        if pdfLogins != on { message = Message(text: "TopNote could not save that choice, so nothing was changed. Please try again.") }
+    } }
 
     // The three buttons at the top left. They work at once, for the open page and the small bar.
     func put(_ place: Small) {
