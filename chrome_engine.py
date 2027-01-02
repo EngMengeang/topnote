@@ -124,7 +124,7 @@ def _page():
     """It closes when nobody needs it for a while."""
     global _users, _browser, _rest
     with _door:
-        if _browser is None or _browser.gone:
+        if _browser is None or _browser.gone or _browser.proc.poll() is not None:
             _browser = None
             _browser = _start()
         page = _browser.new_page(newWindow=True, background=True, windowState="minimized")  # it works without ever being seen
