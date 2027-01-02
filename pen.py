@@ -1,5 +1,7 @@
 """What you write and draw by hand. Each drawing is one picture, Pen/<id>.svg; the note says [pen:<id>] where it belongs.
 The strokes are kept inside the picture, so you can go on with it later. The AI never gets any of it."""
+import base64
+import hashlib
 import hmac
 import json
 import math
@@ -211,6 +213,12 @@ class Pens:
             self.pages.clear()
 
 
+def strict(rules, page):
+    """Only the scripts that came with TopNote may run: each is named by its fingerprint."""
+    prints = [base64.b64encode(hashlib.sha256(x).digest()).decode() for x in re.findall(rb"<script>(.*?)</script>", page.replace(b"\r\n", b"\n"), re.S)]
+    return rules.replace("script-src 'unsafe-inline'", "script-src " + " ".join(f"'sha256-{x}'" for x in prints))
+
+
 def address():
     """This computer on the Wi-Fi. Nothing is sent to find out."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -226,30 +234,36 @@ class Door:
     def __init__(self, pens, name, host=""):
         self.name, self.code = name, secrets.token_urlsafe(16)
         self.seen, self.guest = time.monotonic(), -100.0
+        self.only, self.wrong = "", 0  # the first device with the code is the only one; who guesses finds the door shut
         door, host = self, host or address()
 
         class Handler(BaseHTTPRequestHandler):
             timeout = 15
+            server_version, sys_version = "TopNote", ""
 
             def answer(self, data, kind, rules="'none'"):
                 self.send_response(200)
-                for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-store", "Content-Security-Policy": RULES + rules,
+                for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-store", "Content-Security-Policy": strict(RULES + rules, data) if kind.startswith("text/html") else RULES + rules,
                                    "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}.items():
                     self.send_header(key, value)
                 self.end_headers()
                 self.wfile.write(data)
 
             def do_GET(self):
-                if self.path != "/" or self.headers.get("Host") != door.host:
+                if self.path != "/" or self.headers.get("Host") != door.host or not door.welcome(self.client_address[0]):
                     return self.send_error(404)
                 self.answer(PAGE.read_bytes(), "text/html; charset=utf-8")
 
             def do_POST(self):
                 length = self.headers.get("Content-Length", "")
+                if not door.welcome(self.client_address[0]):
+                    return self.send_error(403)
                 if (self.path != "/api" or self.headers.get("Host") != door.host or self.headers.get("Origin", f"http://{door.host}") != f"http://{door.host}"
                         or not hmac.compare_digest(self.headers.get("X-Telenote-Token", "").encode("utf-8"), door.code.encode("utf-8"))
                         or not length.isdigit() or int(length) > 2_000_000):
+                    door.wrong += 1
                     return self.send_error(403)
+                door.only = door.only or self.client_address[0]
                 try:
                     wanted = json.loads(self.rfile.read(int(length)).decode("utf-8"))["pen"]
                     data = pens.sync(door.name, {k: wanted.get(k) for k in ("rev", "add", "gone")})  # this drawing, and nothing else
@@ -275,6 +289,9 @@ class Door:
         self.url = f"http://{self.host}/#{self.code}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         threading.Thread(target=self.watch, args=(pens,), daemon=True).start()
+
+    def welcome(self, device):
+        return self.wrong < 20 and self.only in ("", device)
 
     def watch(self, pens):
         while pens.door in (None, self) and time.monotonic() - self.seen < IDLE:

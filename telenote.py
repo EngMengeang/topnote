@@ -38,10 +38,11 @@ def tell(text):
         ctypes.windll.user32.MessageBoxW(0, text, "TopNote", 0)
 
 
-def window(address, token):
-    """TopNote in a window of the browser this computer has, without tabs or an address line."""
+def window(address, ticket):
+    """TopNote in a window of the browser this computer has, without tabs or an address line.
+    Everybody on this computer can read a command, so it holds a ticket that works once, never the secret."""
     profile = DATA / "window-profile"
-    subprocess.run([cdp.find_browser(), f"--app={address}#{token}", f"--user-data-dir={profile}", "--window-size=1140,740", "--no-first-run",
+    subprocess.run([cdp.find_browser(), f"--app={address}open/{ticket}", f"--user-data-dir={profile}", "--window-size=1140,740", "--no-first-run",
                     "--no-default-browser-check", "--disable-extensions", "--disable-component-update", "--disable-background-networking",
                     "--disable-sync", "--disk-cache-size=20000000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
@@ -60,7 +61,7 @@ def closing(app):
     app.pens.shut()
     with app.lock:  # your last words are saved first
         pass
-    chrome_engine.close_leftover()  # if you quit while a note was being organized
+    chrome_engine.stop()  # also if you quit while a note was being organized
 
 
 def main():
@@ -69,6 +70,8 @@ def main():
             out.reconfigure(errors="replace")
     inside = "--engine" in sys.argv  # started by the Mac or Windows app, which has the window
     bar = not inside and sys.platform == "darwin" and BAR.exists() and "--window" not in sys.argv
+    if os.name != "nt":
+        os.umask(0o077)  # every new file is only yours
     env = load_env()
     chrome_engine.has_key = bool(env.get("GEMINI_API_KEY"))
     if not cdp.find_browser() and not inside and not bar:  # they can write without it, and say it when it is needed
@@ -94,7 +97,7 @@ def main():
     print("TopNote is running. " + ("Click the pill at the top of your screen, or press Option+Space." if bar else "Close its window to stop.")
           + f"\nNotes are in {folder}\nKeep this window open.")
     if not bar:
-        window(address, token)
+        window(address, server.ticket(token))
         return closing(app)
     icon = str(HERE / "brand" / "icon.icns")
     subprocess.run([str(BAR)], env={**os.environ, "TELENOTE_URL": address, "TELENOTE_TOKEN": token, "TELENOTE_ICON": icon}, check=False)

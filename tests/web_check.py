@@ -597,7 +597,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
 
     def inner(code):  # inside the paper, which is a page of its own
         main = page.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
-        world = [e["params"]["context"] for e in browser.events if e["method"] == "Runtime.executionContextCreated"]
+        world = [e["params"]["context"] for e in [x for some in browser._events.values() for x in some] if e["method"] == "Runtime.executionContextCreated"]
         world = [c["id"] for c in world if c["auxData"].get("isDefault") and c["auxData"]["frameId"] != main and c["origin"].endswith(f":{web.server_port}")]
         return page.call("Runtime.evaluate", {"expression": code, "contextId": world[-1], "returnByValue": True})["result"].get("value")
     js("S.parts[0].area.focus()")
@@ -749,7 +749,7 @@ with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as o
     time.sleep(.2)
     check("fits a small window", js("return document.documentElement.scrollWidth <= innerWidth"))
     shoot("web-small")
-    errors = [e["params"]["exceptionDetails"].get("exception", {}).get("description", "?") for e in browser.events if e["method"] == "Runtime.exceptionThrown"]
+    errors = [e["params"]["exceptionDetails"].get("exception", {}).get("description", "?") for e in [x for some in browser._events.values() for x in some] if e["method"] == "Runtime.exceptionThrown"]
     check(f"no errors in the page {errors[:2]}", not errors)
     web.shutdown()
 print(f"{passed} passed, {failed} failed")

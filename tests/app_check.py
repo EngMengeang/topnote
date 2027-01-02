@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE))
 if not os.environ.get("CI") or os.name != "nt":
     sys.exit("This is only for GitHub's Windows computers.")
 import cdp
+import devtools
 
 user = ctypes.WinDLL("user32")
 LOCAL = Path(os.environ["LOCALAPPDATA"])
@@ -52,7 +53,7 @@ def shoot(name):
 
 def look(profile):
     """The page inside a window."""
-    browser = cdp.Browser(profile)
+    browser = devtools.Port(profile)
     target = next(t for t in browser.call("Target.getTargets")["targetInfos"] if t["type"] == "page" and "127.0.0.1:8765" in t["url"])
     page = cdp.Page(browser, target["targetId"])
     return page
@@ -78,7 +79,7 @@ def start(command, profile, cwd=None):
             print(file.name, "=", file.read_text(encoding="utf-8")[-3000:] if file.exists() else "not there")
         print(sorted(str(x.relative_to(DATA)) for x in DATA.glob("*/*")) if DATA.exists() else "")
         try:
-            print(cdp.Browser(profile).call("Target.getTargets"))
+            print(devtools.Port(profile).call("Target.getTargets"))
             print(look(profile).evaluate("() => location.href + ' ' + document.title + ' ' + typeof S + ' ' + document.body.innerText.slice(0, 300)"))
         except Exception as e:
             print("looking inside:", type(e).__name__, e)

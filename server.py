@@ -2,6 +2,7 @@
 import hmac
 import json
 import os
+import secrets
 import threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,19 +15,39 @@ RULES = ("default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; st
          "img-src 'self' data: https://i.ytimg.com; frame-src 'self' http://localhost:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 PLAYER = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src https://www.youtube.com; "
           "base-uri 'none'; form-action 'none'; frame-ancestors http://127.0.0.1:* http://localhost:*")
+_tickets = {}
+
+
+def ticket(token):
+    """An address that opens the window once."""
+    name = secrets.token_urlsafe(24)
+    _tickets[name] = token
+    return name
+
+
 PORT = 8765  # a fixed number, so a second copy of TopNote cannot start
 
 
 def make_server(app, token, port=PORT):
     class Handler(BaseHTTPRequestHandler):
+        timeout = 60  # a caller that says nothing is not waited for
+        server_version, sys_version = "TopNote", ""
+
         def do_GET(self):
             """The window for Windows and Linux. The page holds no notes; it needs the secret to ask for them."""
+            secret = _tickets.pop(self.path[6:], None) if self.path.startswith("/open/") and self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}" else None
+            if secret:
+                self.send_response(303)
+                self.send_header("Location", "/#" + secret)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                return self.end_headers()
             if self.path not in FILES or self.headers.get("Host") not in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
                 return self.send_error(404)
             name, kind = FILES[self.path]
             data = (WEB / name).read_bytes()
             self.send_response(200)
-            for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-cache", "Content-Security-Policy": PLAYER if name == "player.html" else pen.RULES + "'self'" if name == "pen.html" else RULES,
+            for key, value in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-cache", "Content-Security-Policy": pen.strict(PLAYER if name == "player.html" else pen.RULES + "'self'" if name == "pen.html" else RULES, data),
                                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin"}.items():
                 self.send_header(key, value)
             self.end_headers()

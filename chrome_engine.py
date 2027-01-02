@@ -44,16 +44,7 @@ def busy():
 
 def close_leftover():
     """Close TopNote's own Chrome if an earlier run left it open. Other Chrome windows are not touched."""
-    if os.name == "nt":  # no lock file to read there: ask the browser itself
-        try:
-            left = cdp.Browser(PROFILE)
-            left.call("Browser.close", timeout=5)
-            left.close()
-        except cdp.CDPError:
-            return
-        except (OSError, ValueError):
-            pass
-        (PROFILE / "DevToolsActivePort").unlink(missing_ok=True)  # Windows needs seconds to find out that nobody answers there: ask once
+    if os.name == "nt":  # it closes by itself when TopNote ends
         return
     try:
         pid = int(os.readlink(PROFILE / "SingletonLock").rsplit("-", 1)[1])
@@ -71,7 +62,7 @@ def close_leftover():
 def tidy():
     """The same at the start, without making you wait for it."""
     with _door:
-        if _proc is None:
+        if _browser is None:
             close_leftover()
 
 
@@ -83,21 +74,21 @@ def show_window(page):
         script = ('ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(%d)'
                   '.activateWithOptions(3);' % pid)
         subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=10)
-    elif os.name == "nt" and _proc:  # Windows does not let a hidden program take the front, but it may lift its window above the others
+    elif os.name == "nt" and _browser:  # Windows does not let a hidden program take the front, but it may lift its window above the others
         import ctypes
         from ctypes import wintypes
         import login
         user = ctypes.WinDLL("user32")
         user.IsIconic.argtypes = [wintypes.HWND]
         user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
-        for window, _ in login._windows(_proc.pid):
+        for window, _ in login._windows(_browser.proc.pid):
             if not user.IsIconic(window):
                 for place in (-1, -2):  # above all, then like the others: it stays in front of them
                     user.SetWindowPos(window, wintypes.HWND(place), 0, 0, 0, 0, 0x43)
 
 
 _door = threading.Lock()  # opening and closing happen one at a time
-_users, _proc, _rest = 0, None, None
+_users, _browser, _rest = 0, None, None
 WARM = 90  # seconds Chrome stays ready after its last job, so the next one starts at once
 
 
@@ -106,22 +97,17 @@ def _start():
     if not chrome:
         raise net.NetError("Install Google Chrome first")
     close_leftover()
-    port_file = PROFILE / "DevToolsActivePort"
-    port_file.unlink(missing_ok=True)
-    command = [chrome]
-    if sys.platform == "darwin":  # -g: stay in the background; -W: wait until it closes
-        command = ["open", "-g", "-n", "-W", "-a", str(Path(chrome).parents[2]), "--args"]
-    proc = subprocess.Popen(
-        command + [f"--user-data-dir={PROFILE}", "--remote-debugging-port=0",
-                   "--no-first-run", "--no-default-browser-check", "--disk-cache-size=30000000",
-                   # keep working at full speed while hidden
-                   "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
-                   "--disable-background-timer-throttling", "--no-startup-window"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if not cdp.wait_for_port(PROFILE, proc):
-        proc.terminate()
-        raise net.NetError("Chrome did not start. Close other TopNote Chrome windows.")
-    return proc
+    (PROFILE / "DevToolsActivePort").unlink(missing_ok=True)  # from TopNote 2.6 and older
+    browser = cdp.Browser(chrome, [f"--user-data-dir={PROFILE}", "--no-first-run", "--no-default-browser-check", "--disk-cache-size=30000000",
+                                   # keep working at full speed while hidden
+                                   "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                                   "--disable-background-timer-throttling", "--no-startup-window"])
+    try:
+        browser.call("Browser.getVersion", timeout=20)
+    except cdp.CDPError:
+        browser.close(1)
+        raise net.NetError("Chrome did not start. Close other TopNote Chrome windows.") from None
+    return browser
 
 
 def chrome_page():
@@ -136,16 +122,12 @@ def chrome_page():
 @contextmanager
 def _page():
     """It closes when nobody needs it for a while."""
-    global _users, _proc, _rest
+    global _users, _browser, _rest
     with _door:
-        if _proc is None or _proc.poll() is not None:
-            _proc = _start()
-        browser = cdp.Browser(PROFILE)
-        try:  # minimized: it works without ever being seen
-            page = browser.new_page(newWindow=True, background=True, windowState="minimized")
-        except BaseException:
-            browser.close()
-            raise
+        if _browser is None or _browser.gone:
+            _browser = None
+            _browser = _start()
+        page = _browser.new_page(newWindow=True, background=True, windowState="minimized")  # it works without ever being seen
         _users += 1
     try:
         yield page
@@ -156,7 +138,6 @@ def _page():
                 page.close()
             except (cdp.CDPError, OSError):  # it was closed by hand
                 pass
-            browser.close()
             if not _users:
                 if _rest:
                     _rest.cancel()
@@ -166,16 +147,20 @@ def _page():
 
 
 def close_if_idle():
-    global _proc
+    global _browser
     with _door:
-        if _users or _proc is None:
+        if _users or _browser is None:
             return
-        close_leftover()
-        try:
-            _proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            _proc.terminate()
-        _proc = None
+        _browser.close()
+        _browser = None
+
+
+def stop():
+    """TopNote is closing."""
+    browser = _browser
+    if browser:
+        browser.close(5)
+    close_leftover()
 
 
 def has_google_session():

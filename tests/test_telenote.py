@@ -903,6 +903,100 @@ class Todos(Base):
         self.assertFalse(pipeline.is_drawing(["[ ] move a -> b", "[ ] move c -> d"], False))
 
 
+class BreakIn(Base):
+    """What somebody would try."""
+    def setUp(self):
+        super().setUp()
+        self.server = bar_server.make_server(self.app, "right", 0)
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def call(self, method, path, body=None, port=None, **headers):
+        import http.client
+        line = http.client.HTTPConnection("127.0.0.1", port or self.port, timeout=5)
+        line.request(method, path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+        said = line.getresponse()
+        data = said.read()
+        line.close()
+        return said, data
+
+    def test_a_ticket_works_once(self):
+        name = bar_server.ticket("right")
+        self.assertEqual(self.call("GET", "/open/" + name, Host=f"evil.com:{self.port}")[0].status, 404)
+        name = bar_server.ticket("right")
+        first = self.call("GET", "/open/" + name)[0]
+        self.assertEqual((first.status, first.getheader("Location")), (303, "/#right"))
+        self.assertEqual(self.call("GET", "/open/" + name)[0].status, 404)
+        self.assertEqual(self.call("GET", "/open/")[0].status, 404)
+
+    def test_wrong_ways_in(self):
+        good = {"X_Telenote_Token": "right"}
+        self.assertEqual(self.call("POST", "/api", "{}", **good)[0].status, 200)
+        for more in ({}, {"X_Telenote_Token": "wrong"}, {**good, "Origin": "https://evil.com"}, {**good, "Origin": "null"}, {**good, "Host": "evil.com"}):
+            self.assertEqual(self.call("POST", "/api", "{}", **more)[0].status, 403)
+        for path in ("/../core.py", "/%2e%2e/core.py", "/index.html", "/.env", "/open/../core.py"):
+            self.assertEqual(self.call("GET", path)[0].status, 404)
+
+    def test_only_our_scripts_run(self):
+        for path in ("/", "/pen.html", "/player"):
+            said = self.call("GET", path)[0]
+            scripts = next(x for x in said.getheader("Content-Security-Policy").split(";") if "script-src" in x)
+            self.assertIn("'sha256-", scripts)
+            self.assertNotIn("unsafe", scripts)
+            self.assertNotIn("Python", said.getheader("Server"))
+
+    def test_a_phone_keeps_others_out(self):
+        pens = self.app.pens
+        door = pens.door = pen.Door(pens, "0123456789", "127.0.0.1")
+        self.addCleanup(pens.shut)
+        port = int(door.host.split(":")[1])
+        ask = lambda code: self.call("POST", "/api", '{"pen": {"rev": -1}}', port, X_Telenote_Token=code)[0].status
+        page = self.call("GET", "/", None, port)[0]
+        self.assertIn("'sha256-", page.getheader("Content-Security-Policy"))
+        self.assertEqual((ask("wrong"), ask(door.code), ask(door.code)), (403, 200, 200))
+        self.assertFalse(door.welcome("192.168.1.77"))  # another device, also with the code
+        for _ in range(20):
+            ask("guess")
+        self.assertEqual(ask(door.code), 403)
+
+    def test_files_outside_stay_closed(self):
+        outside = Path(self.tmp.name if hasattr(self, "tmp") else tempfile.gettempdir()) / "x_pass.txt"
+        opened = []
+        self.app.launch = opened.append
+        for path in (str(outside), "/etc/passwd", str(self.store.root / "Notes" / ".." / ".." / "x.pdf"), str(self.store.root / ".draft")):
+            self.assertFalse(self.app.open_file(path))
+        self.assertEqual(opened, [])
+
+    def test_names_cannot_leave_the_folder(self):
+        for name in ("../../x", "..", "/etc/x", "a/../../b", "C:\\x", "~/.ssh"):
+            topic, folder = self.store.new_folder(name, name)
+            path = (self.store.notes / topic / folder).resolve()
+            self.assertTrue(path.is_relative_to(self.store.notes.resolve()) and path != self.store.notes.resolve(), name)
+
+    def test_more_secrets_are_hidden(self):
+        block = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNz\nabc\n-----END OPENSSH PRIVATE KEY-----"
+        for text, secret in ((block, "b3BlbnNz"), ("recovery code: 1234-abcd", "1234"), ("Seed phrase: apple river", "apple"), ("passphrase = lion", "lion"),
+                             ("sk_" + "live_" + "a1B2" * 6, "a1B2"), ("x eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF123456789 y", "abcDEF"), ("hf_" + "Ab12" * 9, "Ab12")):
+            clean, count = secrets_guard.redact(text, lambda: "[hidden]")
+            self.assertNotIn(secret, clean)
+            self.assertGreater(count, 0)
+        for plain in ("pinned the poster", "the access was slow", "secretary: Dara", "recovery plan: rest", "a token of thanks"):
+            self.assertEqual(secrets_guard.redact(plain, lambda: "[hidden]"), (plain, 0))
+
+    def test_changed_notes_are_seen(self):
+        self.app.request({"text": "/private Work: first words"})
+        file = next(self.store.notes.rglob("*.txt"))
+        text = file.read_text(encoding="utf-8")
+        library.load_notes(self.store.root)[0]["title"] = "changed only here"
+        self.assertNotEqual(library.load_notes(self.store.root)[0]["title"], "changed only here")
+        file.write_text(text.replace("first words\n", "other words, longer\n"), encoding="utf-8")
+        self.assertIn("other words", library.load_notes(self.store.root)[0]["body"])
+        file.unlink()
+        self.assertEqual(library.load_notes(self.store.root), [])
+
+
 class ChooseFolder(Base):
     def ways(self, *scripts):
         """Pretend windows: small programs that say or fail what a real one would."""

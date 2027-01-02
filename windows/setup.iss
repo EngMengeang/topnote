@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6D7A1E0B-3B7B-4C39-9C55-7F0B1C8E2A41}
 AppName=TopNote
-AppVersion=2.6
+AppVersion=2.7
 AppPublisher=EngMengeang
 AppPublisherURL=https://github.com/EngMengeang/topnote
 DefaultDirName={localappdata}\Programs\TopNote
@@ -22,6 +22,7 @@ WizardStyle=modern
 AppMutex=TopNote.app.one
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\app"
+Type: filesandordirs; Name: "{app}\python"
 [Files]
 Source: "..\build\TopNote\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]

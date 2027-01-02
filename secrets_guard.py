@@ -3,7 +3,7 @@ import re
 
 # After ":" or "=" the whole rest of the line is removed, so multi-word passwords cannot leak.
 _LABELLED = re.compile(
-    r"(?i)((?<![a-z])(?:password|passwd|passcode|pass|pwd|pin|otp|cvv|secret|token|api[ _-]?key)(?![a-z])"
+    r"(?i)((?<![a-z])(?:password|passwd|passcode|passphrase|pass|pwd|pin|pin[ _-]?code|otp|2fa|cvv|cvc|secret|secret[ _-]?key|private[ _-]?key|access[ _-]?key|recovery[ _-]?(?:code|key|phrase)s?|seed[ _-]?phrase|token|api[ _-]?key)(?![a-z])"
     r"|ពាក្យសម្ងាត់|លេខសម្ងាត់|លេខកូដសម្ងាត់)"
     r"([ \t]*[:=：][ \t]*\n?[ \t]*)([^\n]+)"
 )
@@ -15,8 +15,10 @@ _SPOKEN = re.compile(
 _KEYS = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|AQ\.[A-Za-z0-9_-]{30,}"
     r"|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}"
-    r"|xox[abp]-[A-Za-z0-9-]{10,}|\d{8,10}:[A-Za-z0-9_-]{35})"
+    r"|xox[abeprs]-[A-Za-z0-9-]{10,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|GOCSPX-[A-Za-z0-9_-]{20,}"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|\d{8,10}:[A-Za-z0-9_-]{35})"
 )
+_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY[A-Z ]*-----.*?(?:-----END [A-Z ]*PRIVATE KEY[A-Z ]*-----|\Z)", re.S)
 _URL_LOGIN = re.compile(r"(?<=://)[^/\s:@]+:[^/\s@]+(?=@)")
 _CARD = re.compile(r"\b\d(?:[ -]?\d){12,18}\b")
 
@@ -42,6 +44,7 @@ def redact(text, mark):
         digits = re.sub(r"\D", "", match.group())
         return hide() if _is_card(digits) else match.group()
 
+    text = _BLOCK.sub(lambda m: hide(), text)
     text = _LABELLED.sub(lambda m: m.group(1) + m.group(2) + hide(), text)
     text = _SPOKEN.sub(lambda m: m.group(1) + m.group(2) + hide(), text)
     text = _KEYS.sub(lambda m: hide(), text)

@@ -35,7 +35,8 @@ sed "s/@VERSION@/$version/g" mac/Info.plist > "$app/Contents/Info.plist"; plutil
 
 # The seal. Not signed by a registered company, so a Mac asks once before it opens a downloaded copy.
 find "$py" -type f \( -name '*.so' -o -name python3.12 \) -print0 | xargs -0 codesign --force -s - 2>/dev/null
-codesign --force -s - "$app"; codesign --verify --strict --deep "$app"
+codesign --force -s - --options runtime "$app"  # runtime: no other program can slip its code into TopNote
+codesign --verify --strict --deep "$app"
 
 # The window where you drag it to Applications
 mkdir "$out/disk"; cp -R "$app" "$out/disk/"; ln -s /Applications "$out/disk/Applications"

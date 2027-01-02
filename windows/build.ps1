@@ -8,11 +8,11 @@ function Get-Part($url, $file, $sha) {
   Invoke-WebRequest $url -OutFile "$out\parts\$file" -UseBasicParsing
   if ((Get-FileHash "$out\parts\$file" -Algorithm SHA256).Hash -ne $sha) { throw "$file is not the file we expected" }
 }
-Get-Part 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' 'python.zip' '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3'
+Get-Part 'https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip' 'python.zip' '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964'
 Get-Part 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg' 'webview.zip' 'ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74'
 Expand-Archive "$out\parts\python.zip" "$app\python"
 Expand-Archive "$out\parts\webview.zip" "$out\parts\webview"
-Set-Content "$app\python\python312._pth" "python312.zip`n.`n..\app" -Encoding ascii
+Set-Content "$app\python\python314._pth" "python314.zip`n.`n..\app" -Encoding ascii
 $wv = "$out\parts\webview"
 Copy-Item "$wv\lib\net462\Microsoft.Web.WebView2.Core.dll", "$wv\lib\net462\Microsoft.Web.WebView2.WinForms.dll", "$wv\runtimes\win-x64\native\WebView2Loader.dll" $app
 Copy-Item "$wv\LICENSE.txt" "$app\WebView2-license.txt"

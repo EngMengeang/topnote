@@ -157,11 +157,11 @@ class App:
             stars = set(self.store.read_stars())
             saved = library.load_notes(self.store.root)
             todos = [{"key": key, "text": words[:300], "note": name} for key, name, body in
-                     [("", "Rough note", self.shown(text)), *((self.note_key(n["id"]), n["title"], n["body"]) for n in saved)] for words in todo.waiting(body)]
+                     [("", "Rough note", todo.waiting(self.shown(text))), *((self.note_key(n["id"]), n["title"], n["todos"]) for n in saved)] for words in body]
             listed = [{"key": self.note_key(n["id"]), "title": n["title"], "topic": n["topic"],
                        "date": f"{n['when']:%d %b}", "when": f"{n['when']:%Y-%m-%dT%H:%M:%S}",
                        "color": library.color(n["topic"]), "star": "yes" if n["id"] in stars else "",
-                       "pdf": "yes" if self.pdf_versions(self.store.notes / n["id"]) else ""} for n in saved]
+                       "pdf": "yes" if n["pdfs"] and self.pdf_versions(self.store.notes / n["id"], n["pdfs"]) else ""} for n in saved]
             return reply.data(todos=todos[:300], draft=len(re.findall(stamp, text)), page=self.page(text, stamp), notes=listed, **opened)
 
     # -- chat ------------------------------------------------------------
@@ -552,10 +552,10 @@ class App:
         reply.choices += [{"label": f"{n['title'][:40]} · {n['when']:%d %b}",
                            "action": f"{kind}:{self.note_key(n['id'])}"} for n in notes]
 
-    def pdf_versions(self, path):
+    def pdf_versions(self, path, files=None):
         """{number: file} for "Title v1.pdf", "Title v2.pdf", ..."""
         pattern = re.compile(re.escape(path.stem) + r" v(\d+)\.pdf")
-        return {int(m.group(1)): f for f in path.parent.iterdir() if (m := pattern.fullmatch(f.name))}
+        return {int(m.group(1)): f for f in (path.parent.iterdir() if files is None else files) if (m := pattern.fullmatch(f.name))}
 
     def pass_files(self, note):
         path = self.store.notes / note["id"]
