@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -142,7 +143,7 @@ class Browser:
             self.proc.wait(timeout=patience)
         except subprocess.TimeoutExpired:
             self.proc.kill()
-            self.proc.wait()
+            self.proc.wait(10)
 
 
 def _launch(program, flags, reads, writes):
@@ -158,11 +159,41 @@ def _launch(program, flags, reads, writes):
         return subprocess.Popen(command, startupinfo=subprocess.STARTUPINFO(lpAttributeList={"handle_list": ends}), **quiet)
     import fcntl
     ends = [fcntl.fcntl(end, fcntl.F_DUPFD_CLOEXEC, 10) for end in (reads, writes)]  # high numbers, because the browser wants its own as 3 and 4
+    nowhere = os.open(os.devnull, os.O_RDWR)
     try:
-        return subprocess.Popen(["/bin/sh", "-c", 'exec "$0" "$@" 3<&{} 4>&{}'.format(*ends), *command], pass_fds=ends, **quiet)
+        return Started(os.posix_spawn(program, command, os.environ, setsigdef=[signal.SIGPIPE], file_actions=[
+            (os.POSIX_SPAWN_DUP2, old, new) for old, new in ((nowhere, 0), (nowhere, 1), (nowhere, 2), (ends[0], 3), (ends[1], 4))]))
     finally:
-        for end in ends:
+        for end in (*ends, nowhere):
             os.close(end)
+
+
+class Started:
+    """A program started without subprocess, which cannot give a program its own numbers for the pipe."""
+    def __init__(self, pid):
+        self.pid, self.returncode, self._lock = pid, None, threading.Lock()
+
+    def poll(self):
+        with self._lock:
+            if self.returncode is None:
+                try:
+                    pid, how = os.waitpid(self.pid, os.WNOHANG)
+                    self.returncode = os.waitstatus_to_exitcode(how) if pid else None
+                except ChildProcessError:
+                    self.returncode = 0
+            return self.returncode
+
+    def wait(self, timeout):
+        until = time.monotonic() + timeout
+        while self.poll() is None:
+            if time.monotonic() > until:
+                raise subprocess.TimeoutExpired("the browser", timeout)
+            time.sleep(0.03)
+        return self.returncode
+
+    def kill(self):
+        if self.poll() is None:
+            os.kill(self.pid, signal.SIGKILL)
 
 
 VISIBLE = """s => [...document.querySelectorAll(s)].find(e => { const r = e.getBoundingClientRect();

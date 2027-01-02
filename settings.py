@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-VERSION = "2.7"  # shown in Settings; the Mac app takes it from here; windows/setup.iss and windows/TopNote.cs say the same
+VERSION = "2.7.1"  # shown in Settings; the Mac app takes it from here; windows/setup.iss and windows/TopNote.cs say the same
 if sys.platform == "darwin":
     PLACE = Path.home() / "Library" / "Application Support"
 elif os.name == "nt":
