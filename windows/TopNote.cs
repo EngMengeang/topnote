@@ -231,6 +231,7 @@ class Window : Form
         if (words == "saved") saved.TrySetResult(true);
         else if (words == "hide") PutAway();
         else if (words == "show") ComeUp();
+        else if (words == "top:1" || words == "top:0") TopMost = words == "top:1";
         else if (words.StartsWith("tell:") && words.Length < 90 && (!Visible || GetForegroundWindow() != Handle)) tray.ShowBalloonTip(5000, "TopNote", words.Substring(5), ToolTipIcon.None);
     }
 
