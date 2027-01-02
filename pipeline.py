@@ -10,7 +10,7 @@ import pen
 ARROW = re.compile(r"\s*(?:->|→|=>)\s*")
 SPACED = re.compile(r"\s(?:->|→|=>)(?:\s|$)")
 ENDS = re.compile(r"(?:->|→|=>)\s*$")
-DASH = re.compile(r"^\s*[-•*]\s+")
+DASH = re.compile(r"^\s*(?:[-•*]\s+)?(?:\[[ xX]\]\s+)|^\s*[-•*]\s+")
 
 
 def steps(line):

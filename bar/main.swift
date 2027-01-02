@@ -112,7 +112,10 @@ final class Bar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.covered = { [unowned self] in model.open && model.welcoming }
         panel.ink = { [unowned self] in model.ink }
         panel.drawing = { [unowned self] in model.welcoming || panel.firstResponder is NSText || model.sketch?.naming != nil || model.sketch?.thinking != nil ? nil : model.sketch }
-        panel.shortcut = { [unowned self] key, _ in shortcut(key) }
+        panel.shortcut = { [unowned self] key, shift in
+            if key == "\r" && shift && model.open && !model.settings && !model.chatting && model.working == nil { _ = model.page.tickLine(); return true }
+            return shortcut(key)
+        }
         let host = Host(rootView: Root(model: model, toggle: { [unowned self] in toggle() }, moved: { [unowned self] in remember() }))
         host.sizingOptions = []  // the window decides the size
         let content = NSView()

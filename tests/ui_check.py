@@ -155,7 +155,7 @@ def main():
         sources = sorted(str(p) for p in (HERE.parent / "bar").glob("*.swift")) + [str(HERE / "ui_drive.swift")]
         subprocess.run(["swiftc", "-D", "UITEST", *sources, "-o", str(binary)], check=True)
         results = {}
-        looks = {"rough": "light", "organize": "light", "find": "dark", "trouble": "dark", "first": "light", "settings": "light", "hide": "light", "motion": "light", "list": "light", "full": "light", "gallery": "light", "back": "light", "login": "light", "chat": "light", "youtube": "light", "suggest": "dark", "cover": "light", "into": "light", "rename": "light", "delete": "light", "title": "light", "draw": "light", "wild": "light", "drawnote": "light", "hidden": "light", "starts": "light", "loose": "light", "inline": "light", "ask": "light", "side": "light", "pen": "light"}
+        looks = {"blocks": "light", "rough": "light", "organize": "light", "find": "dark", "trouble": "dark", "first": "light", "settings": "light", "hide": "light", "motion": "light", "list": "light", "full": "light", "gallery": "light", "back": "light", "login": "light", "chat": "light", "youtube": "light", "suggest": "dark", "cover": "light", "into": "light", "rename": "light", "delete": "light", "title": "light", "draw": "light", "wild": "light", "drawnote": "light", "hidden": "light", "starts": "light", "loose": "light", "inline": "light", "ask": "light", "side": "light", "pen": "light"}
         only = os.environ.get("ONLY")  # some scenarios, like find,hide
         looks = {c: l for c, l in looks.items() if not only or c in only.split(",")}
         with ThreadPoolExecutor(6) as pool:  # more at once makes the timing checks unfair

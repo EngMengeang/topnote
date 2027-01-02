@@ -14,6 +14,8 @@ struct Note: Identifiable, Equatable {
 
 struct Command: Identifiable {
     let name, detail, symbol: String
+    var block: String?  // it writes this, and is no command
+    var words = ""      // other names for it
     var needsWords = false  // the menu writes it for you, and you finish the line
     var id: String { name }
 }
@@ -25,8 +27,18 @@ struct Message {
     var title = "PDF ready"  // shown with good news
 }
 
-let draftCommands = [
-    Command(name: "/end", detail: "Organize this into a finished note", symbol: "sparkles"),
+struct Todo: Identifiable, Equatable {
+    let key, text, note, id: String
+}
+
+let blocks = [
+    Command(name: "/todo", detail: "To-do list, with a box to tick", symbol: "checkmark.square", block: "[ ] ", words: "check task box"),
+    Command(name: "/h1", detail: "Big heading", symbol: "textformat.size.larger", block: "# ", words: "heading title"),
+    Command(name: "/h2", detail: "Small heading", symbol: "textformat.size.smaller", block: "## ", words: "heading title"),
+    Command(name: "/bullet", detail: "List with points", symbol: "list.bullet", block: "- ", words: "list point"),
+    Command(name: "/num", detail: "List with numbers", symbol: "list.number", block: "1. ", words: "list number"),
+    Command(name: "/div", detail: "Line between two parts", symbol: "minus", block: "---\n", words: "line divider")]
+let draftCommands = blocks + [    Command(name: "/end", detail: "Organize this into a finished note", symbol: "sparkles"),
     Command(name: "/account", detail: "Keep a login private, away from the AI", symbol: "key", needsWords: true),
     Command(name: "/private", detail: "Folder: text, saved without AI", symbol: "lock", needsWords: true),
     Command(name: "/find", detail: "Search inside your notes", symbol: "magnifyingglass", needsWords: true),
@@ -36,7 +48,7 @@ let draftCommands = [
     Command(name: "/pipeline", detail: "Draw a pipeline, or let the AI draw it", symbol: "flowchart"),
     Command(name: "/cancel", detail: "Throw this rough note away", symbol: "trash"),
     Command(name: "/help", detail: "All commands and shortcuts", symbol: "questionmark.circle")]
-let noteCommands = draftCommands.filter { ["/account", "/find", "/folders", "/draw", "/pipeline", "/help"].contains($0.name) }
+let noteCommands = draftCommands.filter { $0.block != nil || ["/account", "/find", "/folders", "/draw", "/pipeline", "/help"].contains($0.name) }
     + [Command(name: "/pdf", detail: "Make a PDF of this note", symbol: "doc.richtext")]
 
 enum Tab: String, CaseIterable {
@@ -218,6 +230,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         page.lost = { [weak self] in self?.lost($0, $1) }
         page.layoutManager?.delegate = page  // the drawings need this text engine; changing to it later leaves the page blank for a moment
         Layout.note = { [weak self] in self?.current ?? "" }
+        page.ticked = { [unowned self] in save() }
         page.openDrawing = { [unowned self] range in
             if let id = Ink.id((page.string as NSString).substring(with: range)) { openInk(id) } else { draw(range) }
         }
@@ -535,6 +548,7 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
             page.scroll(.zero)
             status = ""
             focusPage()
+            showWanted()
             suggestByItself()
         }
     }
@@ -625,6 +639,15 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
 
     private func update(_ reply: [String: Any]) {
         if let text = reply["page"] as? String { draft = text }
+        if let all = reply["todos"] as? [[String: String]] {
+            var same: [String: Int] = [:]
+            let fresh = all.map { one in
+                let key = one["key"] ?? "", text = one["text"] ?? "", name = key + " " + text
+                same[name, default: 0] += 1
+                return Todo(key: key, text: text, note: one["note"] ?? "", id: "\(name) \(same[name]!)")
+            }
+            if fresh != todos { todos = fresh }
+        }
         if let all = reply["drawings"] as? [String: Any] {
             Layout.saved = all.compactMapValues { Layout(json: $0) }
             bringBack(reply["removed"])
@@ -641,6 +664,46 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         }
         notes = fresh
         if let folder = into, !folders.contains(folder) { into = nil }  // it was moved or deleted
+    }
+
+    // MARK: to-dos that are still open, from all your notes
+
+    @Published private(set) var todos: [Todo] = []
+    @Published var allTodos = false
+    private func find(_ todo: Todo) -> (sign: Int, end: Int)? {
+        var start = 0
+        for raw in page.string.components(separatedBy: "\n") {
+            let length = (raw as NSString).length
+            if let it = readTodo(raw), !it.done, String(it.words.prefix(300)) == todo.text { return (start + it.mark, start + length) }
+            start += length + 1
+        }
+        return nil
+    }
+    func tick(_ todo: Todo) {
+        guard working == nil else { return }
+        if todo.key == current ?? "", let at = find(todo) {
+            page.tick(at.sign)
+            status = "Done: " + todo.text
+            return
+        }
+        send(["tick": ["key": todo.key, "text": todo.text]]) { [unowned self] reply in
+            update(reply)
+            status = reply["ticked"] != nil ? "Done: " + todo.text : reply["message"] as? String ?? ""
+        }
+    }
+    func see(_ todo: Todo) {  // the note it is in, at its place
+        if todo.key.isEmpty { write() } else { openNote(todo.key) }
+        wanted = todo
+        if todo.key == current ?? "" { showWanted() }
+    }
+    private var wanted: Todo?
+    private func showWanted() {
+        guard let todo = wanted, todo.key == current ?? "" else { return }
+        wanted = nil
+        guard let at = find(todo) else { return }
+        page.setSelectedRange(NSRange(location: at.end, length: 0))
+        page.scrollRangeToVisible(NSRange(location: at.end, length: 0))
+        focusPage()
     }
 
     // MARK: the tabs, and the chat. It has its own line to the program, so you can keep writing.
@@ -1199,6 +1262,11 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         slash = []
         let all = page.string as NSString
         var range = all.lineRange(for: NSRange(location: page.selectedRange().location, length: 0))
+        if let block = command.block {
+            range.length = page.selectedRange().location - range.location
+            page.insertText(block, replacementRange: range)
+            return focusPage()
+        }
         if command.needsWords {
             range.length = page.selectedRange().location - range.location
             page.insertText(command.name + " ", replacementRange: range)
@@ -1214,7 +1282,8 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         let start = all.lineRange(for: NSRange(location: caret, length: 0)).location
         let typed = all.substring(with: NSRange(location: start, length: caret - start)).lowercased()
         guard typed.hasPrefix("/"), page.isEditable, let area = page.enclosingScrollView, let window = page.window else { slash = []; return }
-        let commands = (current == nil ? draftCommands : noteCommands).filter { $0.name.hasPrefix(typed) }
+        let all_ = current == nil ? draftCommands : noteCommands, first = all_.filter { $0.name.hasPrefix(typed) }
+        let commands = first + all_.filter { one in typed.count > 2 && !one.name.hasPrefix(typed) && one.words.split(separator: " ").contains { $0.hasPrefix(typed.dropFirst()) } }
         if commands.map(\.name) != slash.map(\.name) { slashIndex = 0 }
         let place = page.firstRect(forCharacterRange: NSRange(location: start, length: 1), actualRange: nil)
         let point = area.convert(window.convertPoint(fromScreen: NSPoint(x: place.minX, y: place.minY)), from: nil)
@@ -1223,6 +1292,11 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        let all = page.string as NSString, caret = page.selectedRange().location
+        if caret >= 3, caret <= all.length, case let from = all.lineRange(for: NSRange(location: caret, length: 0)).location, from < caret,
+           case let sign = all.substring(with: NSRange(location: from, length: caret - from)), sign == "[] " || sign == "- [] ", !page.hasMarkedText(), page.undoManager?.isUndoing != true {
+            return page.insertText("[ ] ", replacementRange: NSRange(location: from, length: caret - from))  // as in Notion
+        }
         dirty = true
         editedSinceOpen = true
         if !["password", "account"].contains(where: status.lowercased().contains) { status = "" }  // privacy news stays
@@ -1292,6 +1366,10 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
         let line = raw.trimmingCharacters(in: .whitespaces)
         if isCommand(line) || line.lowercased().hasPrefix("/private") {
             let name = line.split(separator: " ").first.map { $0.lowercased() } ?? ""
+            if let block = blocks.first(where: { $0.name == name })?.block {
+                page.insertText(block + line.dropFirst(name.count).trimmingCharacters(in: .whitespaces), replacementRange: NSRange(location: range.location, length: (raw as NSString).length))
+                return true
+            }
             guard (draftCommands.map(\.name) + ["/show"]).contains(name) else {
                 message = Message(text: "“\(name)” is not a command. A line that starts with / is not saved, so begin it with another letter.")
                 return true
@@ -1300,11 +1378,11 @@ final class Model: NSObject, ObservableObject, NSTextViewDelegate {
             run(line)
             return true
         }
-        guard line.hasPrefix("- ") || line == "-" else { return false }
-        if line == "-" {  // Return on an empty bullet ends the list
+        guard let next = nextInList(raw), next.empty || page.selectedRange().location - range.location >= next.from else { return false }
+        if next.empty {  // Return on an empty line of a list ends it
             page.insertText("", replacementRange: NSRange(location: range.location, length: (raw as NSString).length))
         } else {
-            page.insertText("\n" + raw.prefix { $0 == " " } + "- ", replacementRange: page.selectedRange())
+            page.insertText("\n" + next.sign, replacementRange: page.selectedRange())
         }
         return true
     }

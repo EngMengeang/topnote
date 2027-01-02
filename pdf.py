@@ -6,6 +6,7 @@ import threading
 import cdp
 import pen
 import pipeline
+import todo
 
 REFERENCE = re.compile(r"(?:see )?(Account \d+) in ([^\s()]+_pass\.txt) \(folder ([^()]*(?:\([^()]*\))?[^()]*)\)")
 KINDS = [
@@ -32,8 +33,12 @@ def sections(body):
         line = raw.strip()
         if not line:
             continue
+        chosen = todo.HEADING.fullmatch(line)
+        if chosen:
+            result.append([chosen.group(2), []])
+            continue
         starts_block = i == 0 or not lines[i - 1].strip()
-        short = len(line) <= 45 and not pen.LINE.fullmatch(line) and not re.match(r"[-•*]\s", line) and not re.search(r"[.!?។,]$", line)
+        short = len(line) <= 45 and not pen.LINE.fullmatch(line) and not re.match(r"[-•*]\s|\d{1,3}[.)]\s", line) and not todo.LINE.fullmatch(line) and not todo.RULE.fullmatch(line) and not re.search(r"[.!?។,]$", line)
         if short and not pipeline.ARROW.search(line) and (
                 line.endswith(":") or re.match(HEADING_WORDS, line, re.I)
                 or (starts_block and ":" not in line and i + 1 < len(lines) and lines[i + 1].strip())):
@@ -71,28 +76,39 @@ def blocks_html(body, logins=(), layouts=None, note="", ink=None):
     folders, blocks = {}, ""
     for heading, lines in sections(body):
         kind, icon = next(((k, i) for k, pattern, i in KINDS if re.search(pattern, heading, re.I)), ("plain", "●"))
-        inner, open_list = "", False
+        inner, open_list = "", ""
+        close = lambda: f"</{open_list[:2]}>" if open_list else ""
         at = 0
         while at < len(lines):
             line, end = lines[at], at
             while end < len(lines) and pipeline.SPACED.search(lines[end]):
                 end += 1
             block, at = lines[at:end], at + 1
+            task, number = todo.LINE.fullmatch(line), todo.NUMBER.fullmatch(line)
             bullet = re.match(r"[-•*]\s+(.*)", line)
             hand = pen.LINE.fullmatch(line)
-            if hand:
-                inner += ("</ul>" if open_list else "") + f'<div class="hand">{ink(hand.group(1)) if ink else ""}</div>'
-                open_list = False
+            if task:
+                inner += ("" if open_list == "ul todo" else close() + '<ul class="todo">') + f'<li class="{"done" if task.group(2) != " " else "open"}">{inline(task.group(4) or "", folders)}</li>'
+                open_list = "ul todo"
+            elif todo.RULE.fullmatch(line):
+                inner += close() + "<hr>"
+                open_list = ""
+            elif hand:
+                inner += close() + f'<div class="hand">{ink(hand.group(1)) if ink else ""}</div>'
+                open_list = ""
             elif (block and pipeline.is_drawing(block, kind == "flow")) or len(pipeline.steps(line)) > 2:
-                inner += ("</ul>" if open_list else "") + pipeline.drawing(block or [line], lambda name: inline(name, folders), layouts, note)
-                open_list, at = False, max(at, end)
+                inner += close() + pipeline.drawing(block or [line], lambda name: inline(name, folders), layouts, note)
+                open_list, at = "", max(at, end)
             elif bullet:
-                inner += ("" if open_list else "<ul>") + f"<li>{inline(bullet.group(1), folders)}</li>"
-                open_list = True
+                inner += ("" if open_list == "ul" else close() + "<ul>") + f"<li>{inline(bullet.group(1), folders)}</li>"
+                open_list = "ul"
+            elif number:
+                inner += ("" if open_list == "ol" else close() + "<ol>") + f'<li value="{number.group(1)}">{inline(number.group(2), folders)}</li>'
+                open_list = "ol"
             else:
-                inner += ("</ul>" if open_list else "") + f"<p>{inline(line, folders)}</p>"
-                open_list = False
-        inner += "</ul>" if open_list else ""
+                inner += close() + f"<p>{inline(line, folders)}</p>"
+                open_list = ""
+        inner += close()
         title = f"<h2><i>{icon}</i>{esc(heading)}</h2>" if heading else ""
         blocks += f'<section class="{kind}">{title}{inner}</section>'
     where = "".join(f"<p><b>{esc(f)}</b><br>{esc(d)}</p>" for f, d in folders.values())
@@ -117,13 +133,17 @@ header::after{{content:"";position:absolute;right:-45px;top:-60px;width:190px;he
 section{{margin:0 0 14px;padding:2px 4px}}
 h2{{font-size:13pt;color:var(--c);margin:0 0 8px;break-after:avoid;border-bottom:2px solid color-mix(in srgb,var(--c) 22%,#fff);padding-bottom:4px}}
 h2 i{{font-style:normal;margin-right:8px}}p{{margin:5px 0}}ul{{margin:4px 0;padding-left:20px}}li{{margin:4px 0;break-inside:avoid}}
-li::marker{{color:var(--c)}}
+li::marker{{color:var(--c)}}ol{{margin:4px 0;padding-left:24px}}hr{{border:0;border-top:1px solid #d9dce5;margin:12px 0}}
 .summary{{background:color-mix(in srgb,var(--c) 9%,#fff);border-left:5px solid var(--c);border-radius:10px;padding:14px 18px}}
 .summary h2{{border:0;padding:0}}
 .actions ul,.decisions ul{{list-style:none;padding:0}}
 .actions li,.decisions li{{border:1px solid #e5e7ef;border-radius:9px;padding:7px 12px 7px 38px;position:relative}}
 .actions li::before{{content:"";position:absolute;left:13px;top:12px;width:12px;height:12px;border:1.8px solid var(--c);border-radius:3px}}
 .decisions li::before{{content:"✓";position:absolute;left:14px;color:var(--c);font-weight:700}}
+.todo.todo{{list-style:none;padding:0}}.todo.todo li{{border:0;padding:0 0 0 26px;position:relative}}
+.todo.todo li::before{{content:"";position:absolute;left:3px;top:4.5px;width:13px;height:13px;border:1.8px solid var(--c);border-radius:3.5px;box-sizing:border-box}}
+.todo.todo .done{{color:#7b8296;text-decoration:line-through}}.todo.todo .done::before{{background:var(--c)}}
+.todo.todo .done::after{{content:"";position:absolute;left:7.3px;top:6.3px;width:4.5px;height:7.5px;border:solid #fff;border-width:0 1.8px 1.8px 0;transform:rotate(42deg)}}
 .lock{{display:inline-block;background:#fff7e6;border:1px solid #f4c56a;color:#8a5800;border-radius:6px;padding:0 8px;margin:1px 3px;font-size:9.5pt}}
 .where{{background:#fff7e6;border:1px dashed #e0a63a;border-radius:10px;padding:12px 18px;break-inside:avoid;font-size:9.5pt;overflow-wrap:anywhere}}
 .where h2{{color:#8a5800;border:0}}

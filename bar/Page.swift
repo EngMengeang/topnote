@@ -6,13 +6,38 @@ private func pattern(_ text: String) -> NSRegularExpression { try! NSRegularExpr
 private let reference = pattern(#"(?:see )?(Account \d+ in ([^\s()]+_pass\.txt))( \(folder [^()]*(?:\([^()]*\))?[^()]*\))"#)
 private let hidden = pattern(#"\[(?:password hidden|account saved)\]"#)
 private let arrow = pattern(#"\s(?:->|→|=>)\s"#)
-private let bullet = pattern(#"^\s*[-•*]\s+"#)
+private let bullet = pattern(#"^\s*(?:[-•*]|\d{1,3}[.)])\s+"#)
 private let account = pattern(#"(?i)(?<!\S)/account(?!\w).*"#)
 private let knownHeading = pattern(#"(?i)^(update|summary|overview|details|decisions|action items|passwords|flow|next steps|schedule|notes|សង្ខេប|ព័ត៌មាន|ការសម្រេច|ការងារត្រូវធ្វើ|សកម្មភាព)"#)
 
 private extension NSRegularExpression {
     func all(_ text: String) -> [NSTextCheckingResult] { matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)) }
     func hits(_ text: String) -> Bool { !all(text).isEmpty }
+}
+
+// Blocks are ordinary text: "[ ] " a to-do, "# " a heading, "1. " a number, "---" a line.
+private let todo = pattern(#"^(\s*(?:[-•*]\s+)?)\[([ xX])\](?:\s+(.*)|\s*)$"#)
+private let chosen = pattern(#"^(#{1,3}\s+)\S.*$"#)
+private let rule = pattern(#"^\s*-{3,}\s*$"#)
+private let numbered = pattern(#"^(\s*)(\d{1,3})([.)])\s+(.*)$"#)
+
+// A to-do on this line: where its tick goes, its words, and if it is done.
+func readTodo(_ line: String) -> (mark: Int, words: String, done: Bool)? {
+    guard let m = todo.all(line).first else { return nil }
+    let text = line as NSString, mark = m.range(at: 2), words = m.range(at: 3)
+    return (mark.location, words.location == NSNotFound ? "" : text.substring(with: words).trimmingCharacters(in: .whitespaces), text.substring(with: mark) != " ")
+}
+
+// What Return writes after a line of a list: where its words begin, the next sign, and if it has no words yet.
+func nextInList(_ line: String) -> (from: Int, sign: String, empty: Bool)? {
+    let text = line as NSString
+    if let it = readTodo(line) { return (it.mark + 2, text.substring(to: it.mark - 1) + "[ ] ", it.words.isEmpty) }
+    if let m = numbered.all(line).first {
+        return (m.range(at: 3).location + 1, text.substring(with: m.range(at: 1)) + "\((Int(text.substring(with: m.range(at: 2))) ?? 0) + 1)" + text.substring(with: m.range(at: 3)) + " ", text.substring(with: m.range(at: 4)).trimmingCharacters(in: .whitespaces).isEmpty)
+    }
+    let words = line.trimmingCharacters(in: .whitespaces), indent = String(line.prefix { $0 == " " })
+    if words == "-" || (Int(words.dropLast()) != nil && words.count < 5 && (words.hasSuffix(".") || words.hasSuffix(")"))) { return (0, "", true) }
+    return words.hasPrefix("- ") ? (indent.count + 2, indent + "- ", false) : nil
 }
 
 // Lines the program keeps for itself: "/private ..." is a command, "/account ..." is part of the note.
@@ -40,6 +65,77 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
     static func gutter(_ width: CGFloat, _ zoom: CGFloat) -> CGFloat { max(36 * zoom, ((width - 760 * zoom) / 2).rounded()) }
     private(set) var drawn: [(area: NSRect, range: NSRange, boxes: [NSRect], cross: NSRect)] = []
     var deleteDrawing: (NSRange) -> Void = { _ in }
+
+    // The boxes of to-do lists, and the lines between parts. They are drawn over their own signs.
+    private var ticks: [(range: NSRange, done: Bool)] = [], rules: [NSRange] = []
+    var ticked: () -> Void = {}
+    private func place(of range: NSRange) -> NSRect {
+        guard let layout = layoutManager, let box = textContainer else { return .zero }
+        let r = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: box)
+        return r.offsetBy(dx: textContainerInset.width, dy: textContainerInset.height)
+    }
+    private func tickBox(_ range: NSRange) -> NSRect {
+        guard let layout = layoutManager, range.location < (string as NSString).length else { return .zero }
+        let glyph = layout.glyphIndexForCharacter(at: range.location), side = 14 * zoom
+        let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil), base = layout.location(forGlyphAt: glyph)  // it stands on the line like the words
+        return NSRect(x: textContainerInset.width + line.minX + base.x + 1, y: textContainerInset.height + line.minY + base.y - side + 2 * zoom, width: side, height: side)
+    }
+    func tickBoxes() -> [NSRect] { ticks.map { tickBox($0.range) } }  // for the tests
+    func tick(_ at: Int) {  // the place of its sign: a space or an x
+        guard isEditable, at >= 0, at < (string as NSString).length else { return }
+        let was = selectedRange(), range = NSRange(location: at, length: 1)
+        put((string as NSString).substring(with: range) == " " ? "x" : " ", range)
+        setSelectedRange(was)
+        ticked()
+    }
+    func tickLine() -> Bool {
+        let whole = string as NSString, line = whole.lineRange(for: NSRange(location: selectedRange().location, length: 0))
+        guard let it = readTodo(whole.substring(with: line).trimmingCharacters(in: .newlines)) else { return false }
+        tick(line.location + it.mark)
+        return true
+    }
+    private func drawBlocks() {
+        for one in ticks {
+            let box = tickBox(one.range), shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.8, dy: 0.8), xRadius: 3.5 * zoom, yRadius: 3.5 * zoom)
+            (one.done ? Theme.good : Theme.sheet).setFill(); shape.fill()
+            (one.done ? Theme.good : Theme.soft).setStroke(); shape.lineWidth = 1.5 * zoom; shape.stroke()
+            guard one.done else { continue }
+            let sign = NSBezierPath(), s = box.width
+            sign.move(to: NSPoint(x: box.minX + s * 0.27, y: box.minY + s * 0.53)); sign.line(to: NSPoint(x: box.minX + s * 0.43, y: box.minY + s * 0.69)); sign.line(to: NSPoint(x: box.minX + s * 0.74, y: box.minY + s * 0.33))
+            sign.lineWidth = 1.7 * zoom; sign.lineCapStyle = .round; sign.lineJoinStyle = .round
+            Theme.sheet.setStroke(); sign.stroke()
+        }
+        for range in rules {
+            Theme.soft.withAlphaComponent(0.45).setFill()
+            NSRect(x: textContainerInset.width + 5, y: place(of: range).midY.rounded(), width: bounds.width - textContainerInset.width * 2 - 10, height: 1.5).fill()
+        }
+    }
+    private func styleBlocks(_ storage: NSTextStorage) {
+        ticks = []; rules = []
+        var start = 0
+        let size: CGFloat = ruled ? Page.rough.size : 15
+        for raw in string.components(separatedBy: "\n") {
+            let length = (raw as NSString).length, range = NSRange(location: start, length: length)
+            start += length + 1
+            if let it = readTodo(raw) {
+                let sign = NSRange(location: range.location + it.mark - 1, length: 3)
+                storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: size * 0.82 * zoom, weight: .regular), .foregroundColor: NSColor.clear], range: sign)
+                storage.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: range.location, length: it.mark - 1))
+                let from = min(NSMaxRange(sign) + 1, NSMaxRange(range)), rest = NSRange(location: from, length: NSMaxRange(range) - from)
+                if it.done { storage.addAttributes([.foregroundColor: Theme.soft, .strikethroughStyle: NSUnderlineStyle.single.rawValue, .strikethroughColor: Theme.soft], range: rest) }
+                ticks.append((sign, it.done))
+            } else if let m = chosen.all(raw).first {
+                let sign = m.range(at: 1).length, small = raw.hasPrefix("##")
+                storage.addAttributes([.font: font(ruled ? (small ? 14.5 : 17) : small ? 17 : 21, .bold), .foregroundColor: Theme.ink], range: range)
+                storage.addAttributes([.foregroundColor: Theme.soft.withAlphaComponent(0.45), .font: font(size)], range: NSRange(location: range.location, length: sign))
+            } else if rule.hits(raw) {
+                storage.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
+                rules.append(range)
+            } else if ruled, let m = numbered.all(raw).first {
+                storage.addAttribute(.font, value: font(size, .semibold), range: NSRange(location: range.location, length: m.range(at: 4).location))
+            }
+        }
+    }
 
     // The drawing you are working on lies in the page, in the place of its picture.
     private(set) var board: NSView?
@@ -97,6 +193,7 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
             sketch.drag(from: start, to: start)
             return
         }
+        if isEditable, let one = ticks.first(where: { tickBox($0.range).insetBy(dx: -4 * zoom, dy: -4 * zoom).contains(at) }) { return tick(one.range.location + 1) }
         super.mouseDown(with: event)
     }
     private func dragged(_ event: NSEvent) -> CGPoint? {
@@ -113,11 +210,12 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
     override func mouseMoved(with event: NSEvent) {
         let at = convert(event.locationInWindow, from: nil)
         if board != nil, boardCard.contains(at) { return }  // the drawing has its own
-        if drawn.contains(where: { $0.area.contains(at) }) { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
+        if drawn.contains(where: { $0.area.contains(at) }) || ticks.contains(where: { tickBox($0.range).insetBy(dx: -4 * zoom, dy: -4 * zoom).contains(at) }) { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
     }
 
     override func draw(_ rect: NSRect) {
         super.draw(rect)
+        drawBlocks()
         drawPipelines()  // on top, so a selection never hides a drawing
     }
     override func drawBackground(in rect: NSRect) {
@@ -422,6 +520,7 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
         storage.beginEditing()
         storage.setAttributes(normal, range: NSRange(location: 0, length: whole.length))
         if ruled { styleRough(storage) } else { styleFinished(storage, whole, paragraph) }
+        styleBlocks(storage)
         plain = normal
         stylePipelines(storage, whole, paragraph)
         storage.endEditing()
@@ -447,6 +546,12 @@ final class Page: NSTextView, NSLayoutManagerDelegate {
             let text = raw.trimmingCharacters(in: .whitespaces)
             if text.isEmpty {  // a gap, not a whole empty line
                 storage.addAttribute(.font, value: font(8), range: NSRange(location: range.location, length: min(range.length + 1, whole.length - range.location)))
+                continue
+            }
+            if readTodo(raw) != nil || chosen.hits(raw) || rule.hits(raw) {
+                let style = base.mutableCopy() as! NSMutableParagraphStyle
+                if chosen.hits(raw) { style.paragraphSpacingBefore = i == 0 ? 0 : 8 * zoom } else if readTodo(raw) != nil { style.headIndent = 31 * zoom }
+                storage.addAttribute(.paragraphStyle, value: style, range: range)
                 continue
             }
             let startsBlock = i == 0 || lines[i - 1].trimmingCharacters(in: .whitespaces).isEmpty

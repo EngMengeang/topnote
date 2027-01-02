@@ -33,6 +33,7 @@ import secrets_guard
 import server as bar_server
 import settings
 import startup
+import todo
 import trash
 from core import App
 from settings import Settings
@@ -852,6 +853,54 @@ class WindowSettings(Base):
             self.assertIs(startup.on(), False)
         for key in (approved, place + r"\Explorer\StartupApproved", place + r"\Explorer", place + r"\Run", place):
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
+
+class Todos(Base):
+    def test_read_and_tick(self):
+        text = "[ ] buy ink\n  - [X] old\n[x] done\n[ ]\nnot [ ] this\n[ ] buy ink"
+        self.assertEqual(todo.read(text), [("buy ink", False), ("old", True), ("done", True), ("", False), ("buy ink", False)])
+        self.assertEqual(todo.tick(text, "buy ink").count("[x] buy ink"), 1)
+        self.assertIsNone(todo.tick(text, "other"))
+
+    def test_the_ai_cannot_lose_them(self):
+        draft = "[2027-01-02 10:00]\n[ ] buy ink\n\n[x] call dara\n\n[ ] ទិញទឹកខ្មៅ"
+        self.assertEqual(todo.settle("Action items\n- Buy ink.\n- Call Dara", draft), "Action items\n[ ] Buy ink.\n[x] Call Dara\n\nTo-do\n[ ] ទិញទឹកខ្មៅ")
+        self.assertEqual(todo.settle("[x] Buy ink\n[ ] Call Dara\n[ ] Purchase", draft), "[ ] Buy ink\n[x] Call Dara\n[ ] Purchase")
+        self.assertEqual(todo.settle("- a\n- b", "no list"), "- a\n- b")
+        self.assertEqual(todo.read(todo.settle("Nothing here", draft)), [("buy ink", False), ("call dara", True), ("ទិញទឹកខ្មៅ", False)])
+
+    def test_from_every_note(self):
+        self.app.request({"page": "[ ] buy ink\n[x] old"})
+        self.app.request({"text": "/private Work: [ ] print the poster"})
+        found = self.app.request({"text": ""})["todos"]
+        self.assertEqual([x["text"] for x in found], ["buy ink", "print the poster"])
+        self.assertEqual(found[1]["note"], "print the poster")
+        file = next(self.store.notes.rglob("*.txt"))
+        file.write_text(file.read_text(encoding="utf-8").replace("print the poster\n", "[ ] print the poster\n", 1), encoding="utf-8")  # a title that looks like one
+        self.assertEqual(found[0]["key"], "")
+        for x in found:
+            self.assertEqual(self.app.request({"tick": x})["ticked"], x["text"])
+        after = self.app.request({"text": ""})
+        self.assertEqual(after["todos"], [])
+        self.assertTrue(file.read_text(encoding="utf-8").startswith("[ ] print the poster\nDate:"))
+        self.assertIn("[x] print the poster", file.read_text(encoding="utf-8"))
+        self.assertEqual(after["page"], "[x] buy ink\n[x] old")
+        self.assertIn("not there", self.app.request({"tick": {"key": "", "text": "buy ink"}})["message"])
+        self.assertIn("not there", self.app.request({"tick": {"key": "gone", "text": "buy ink"}})["message"])
+
+    def test_a_login_stays_hidden(self):
+        reply = self.app.request({"page": "[ ] server pass: Zebra991"})
+        self.assertNotIn("Zebra991", json.dumps(reply))
+        self.assertTrue(self.app.request({"tick": reply["todos"][0]}).get("ticked"))
+
+    def test_in_the_pdf(self):
+        html = pdf.blocks_html("# Big plan\n[ ] buy\n[x] call\n1. one\n2. two\n---\n- dot\nlast words.")
+        for part in ("Big plan</h2>", '<li class="open">buy</li>', '<li class="done">call</li></ul>', '<ol><li value="1">one</li>', "</ol><hr><ul><li>dot</li></ul><p>last words.</p>"):
+            self.assertIn(part, html)
+        self.assertEqual(html.count("<h2>"), 1)
+
+    def test_an_arrow_in_a_list_is_no_drawing(self):
+        self.assertFalse(pipeline.is_drawing(["[ ] move a -> b", "[ ] move c -> d"], False))
 
 
 class ChooseFolder(Base):

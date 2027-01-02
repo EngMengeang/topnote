@@ -39,6 +39,10 @@ In the Windows app, Ctrl+Shift+Space opens and hides TopNote from any program; s
 - Drag the edge between the notes and the page to make that side wider, for example for a video. Double-click it for the usual width.
 - On a Mac, the red and yellow buttons both make TopNote small again: the black bar, or only the logo. The green one fills the screen. To quit, press Command+Q, or right-click TopNote in the Dock and choose Quit.
 - Resize it from any side or corner. Command+0 goes back to the normal size.
+- Blocks, as in Notion: type `/` for a to-do list, big or small heading, points, numbers, or a line between two parts. Or type `[]`, `#`, `##`, `-`, `1.` and a space, or `---`.
+  Click a box to tick it, or press Command+Shift+Return. Return makes the next line of the list; Return on an empty one ends it.
+  They are ordinary text in the file: `[ ] buy ink` is open, `[x] buy ink` is done. Organize keeps every to-do with its tick.
+- **To-do** at the side shows every open to-do from all your notes. Click its box when it is done, or its words to open the note.
 - Commands: type `/` at the start of a line
 - On top, behind other windows, or hidden with only the logo left: the three buttons under your notes.
 - Hide the black bar and keep only the logo: right-click it, or use Settings or the T in the menu bar. Click the logo or press Option+Space to open TopNote.

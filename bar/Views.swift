@@ -520,7 +520,7 @@ struct Writing: View {
         return GeometryReader { all in VStack(alignment: .leading, spacing: 0) {
             Text("Write it messy, in Khmer or English.").frame(height: Page.rough.line * z)
             Text("TopNote sorts it into the right folder.").frame(height: Page.rough.line * z)
-            Text("Press / for drawings, logins, search and more.").frame(height: Page.rough.line * z)
+            Text("Press / for to-do lists, headings, drawings and more.").frame(height: Page.rough.line * z)
         }
         .font(Font(model.style.letters.font(Page.rough.size * z))).foregroundStyle(Color(Theme.soft).opacity(0.75))
         .padding(.leading, Page.gutter(all.size.width, z)).padding(.top, 9 * z) }
@@ -837,7 +837,7 @@ struct Shelf: View {
                 Image(systemName: "square.and.pencil").font(.system(size: 12.5 * z, weight: .medium)).foregroundStyle(Color(Theme.soft)).frame(width: 16 * z)
                 VStack(alignment: .leading, spacing: 1 * z) {
                     Text((first == nil ? "New note" : "Rough note") + (model.into.map { " in \($0)" } ?? "")).font(.system(size: 13 * z, weight: .medium))
-                    if let first = first { Text(first).font(.system(size: 11.5 * z)).foregroundStyle(Color(Theme.soft)) }
+                    if let first = first { Text(first.replacingOccurrences(of: #"^\s*(?:[-•*]\s+)?(\[[ xX]\]|#{1,3})\s+"#, with: "", options: .regularExpression)).font(.system(size: 11.5 * z)).foregroundStyle(Color(Theme.soft)) }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -853,6 +853,7 @@ struct Shelf: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 1 * z) {
                     rough
+                    todos
                     if model.byFolder && model.notes.count > 5 {
                         section("Recent") {}
                         ForEach(model.notes.prefix(4)) { note in row(note, "recent:") }
@@ -884,6 +885,32 @@ struct Shelf: View {
                 .padding(EdgeInsets(top: 2 * z, leading: 8 * z, bottom: 12 * z, trailing: 8 * z))
                 .frame(minHeight: all.size.height, alignment: .top)
                 .contentShape(Rectangle()).onTapGesture { model.endRename(); model.into = nil }  // a click beside the folders: automatic again
+            }
+        }
+    }
+
+    // Every to-do that is still open. Its box is enough to end it; its words open the note.
+    @ViewBuilder private var todos: some View {
+        let z = model.zoom, all = model.todos
+        if !all.isEmpty {
+            section("To-do") { Text("\(all.count)").font(.system(size: 11.5 * z)).foregroundStyle(Color(Theme.soft)).padding(.trailing, 9 * z) }
+            ForEach(model.allTodos ? all : Array(all.prefix(5))) { one in
+                HStack(alignment: .top, spacing: 2 * z) {
+                    Tool(symbol: "square", name: "Done: \(one.text)", z: z) { model.tick(one) }
+                    Row(z: z, picked: false, lit: false) { model.see(one) } content: { z in
+                        VStack(alignment: .leading, spacing: 1 * z) {
+                            Text(one.text).font(.system(size: 13 * z, weight: .medium))
+                            Text(one.note).font(.system(size: 11 * z)).foregroundStyle(Color(Theme.soft))
+                        }
+                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .spot("todo:" + one.text)
+                }
+            }
+            if all.count > 5 {
+                Row(z: z, picked: false, lit: false) { model.allTodos.toggle() } content: { z in
+                    Text(model.allTodos ? "Show less" : "Show all \(all.count)").font(.system(size: 12.5 * z)).foregroundStyle(Color(Theme.soft)).padding(.leading, 28 * z).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
     }
@@ -1019,7 +1046,7 @@ struct Row<Content: View>: View {
 
 struct Help: View {
     @ObservedObject var model: Model
-    private let keys = [("Open or close", "⌥ Space"), ("Organize, or make the PDF", "⌘ Return"), ("Rough note", "⌘N"), ("Search", "⌘F"), ("Home, Chat, YouTube", "⌘1  ⌘2  ⌘3"), ("Back, and forward", "⌘[   ⌘]"), ("Hide or show your notes", "⌘ \\"), ("Full screen", "⌃⌘F"),
+    private let keys = [("Open or close", "⌥ Space"), ("Organize, or make the PDF", "⌘ Return"), ("Tick a to-do, or click its box", "⇧⌘ Return"), ("To-do, heading, numbered list", "[ ]   #   1."), ("Rough note", "⌘N"), ("Search", "⌘F"), ("Home, Chat, YouTube", "⌘1  ⌘2  ⌘3"), ("Back, and forward", "⌘[   ⌘]"), ("Hide or show your notes", "⌘ \\"), ("Full screen", "⌃⌘F"),
                         ("Settings", "⌘,"), ("Text size", "⌘+   ⌘−   ⌘0"), ("Close, or make it small", "Esc   ⌘M")]
     var body: some View {
         let z = model.zoom

@@ -17,6 +17,9 @@ Rules:
   on one line joined by " -> ". For a branch, add another line and repeat the exact name of the step it starts from,
   for example "Extract -> Clean -> Load" and then "Clean -> Report".
 - Lines of the draft that already have " -> " are a drawing. Keep every one of them exactly as written, together under Flow.
+- Lines that start with [ ] or [x] are the writer's to-do list. Keep every one, one to a line, with the same box in front.
+  Under Action items, start each thing somebody still has to do with "[ ] ".
+- Lines that start with # are headings the writer chose. Use them as section headings, without the #.
 - Keep every marker such as [PASSNOTE:1] or [ACCOUNT:2] exactly as written. A marker means that
   login is already stored, so do not list it in passwords_needed. Never write a password yourself.
 - A marker such as [pen:0a1b2c3d4e] is a drawing made by hand that you cannot see. Keep each one exactly as written,

@@ -24,6 +24,7 @@ import pipeline
 import rename
 import secrets_guard
 import startup
+import todo
 from settings import Settings, VERSION
 from storage import Store, safe_name
 
@@ -123,6 +124,8 @@ class App:
                 if note:
                     rest = [x for x in stars if x != note["id"]]
                     self.store.write_stars(rest + [note["id"]] if data.get("on") else rest)
+            elif "tick" in data:
+                opened = self.tick(reply, str(data["tick"].get("key") or ""), str(data["tick"].get("text", "")))
             elif "keep" in data:
                 self.keep(reply, data["keep"])
             elif "drawing" in data:
@@ -152,11 +155,14 @@ class App:
             stamp = r"(?m)^\[\d{4}-\d\d-\d\d \d\d:\d\d\]\n"
             text = self.store.read_draft()
             stars = set(self.store.read_stars())
+            saved = library.load_notes(self.store.root)
+            todos = [{"key": key, "text": words[:300], "note": name} for key, name, body in
+                     [("", "Rough note", self.shown(text)), *((self.note_key(n["id"]), n["title"], n["body"]) for n in saved)] for words in todo.waiting(body)]
             listed = [{"key": self.note_key(n["id"]), "title": n["title"], "topic": n["topic"],
                        "date": f"{n['when']:%d %b}", "when": f"{n['when']:%Y-%m-%dT%H:%M:%S}",
                        "color": library.color(n["topic"]), "star": "yes" if n["id"] in stars else "",
-                       "pdf": "yes" if self.pdf_versions(self.store.notes / n["id"]) else ""} for n in library.load_notes(self.store.root)]
-            return reply.data(draft=len(re.findall(stamp, text)), page=self.page(text, stamp), notes=listed, **opened)
+                       "pdf": "yes" if self.pdf_versions(self.store.notes / n["id"]) else ""} for n in saved]
+            return reply.data(todos=todos[:300], draft=len(re.findall(stamp, text)), page=self.page(text, stamp), notes=listed, **opened)
 
     # -- chat ------------------------------------------------------------
     def chat(self, wanted):
@@ -418,6 +424,21 @@ class App:
         except rename.RenameError as e:
             reply.say(str(e))
             return {}
+
+    def tick(self, reply, key, words):
+        """A to-do in the list at the side is done. An empty key is the rough note."""
+        note = self.find_note(key) if key else None
+        path = self.store.notes / note["id"] if note else self.store.draft
+        old = path.read_text(encoding="utf-8") if (note or not key) and path.exists() else ""
+        head, body = library.split(old) if note else ("", old)  # never the title
+        new = next((x for x in (todo.tick(body, w) for w in dict.fromkeys(w for w in todo.waiting(body) if self.shown(w)[:300] == words)) if x), None)
+        if new is None:
+            reply.say("That to-do is not there any more.")
+            return {}
+        temporary = path.with_name(path.name + ".saving")
+        temporary.write_text(f"{head}{library.DIVIDER}{new}" if head else new, encoding="utf-8")
+        temporary.replace(path)
+        return {"ticked": words}
 
     def delete(self, reply, key):
         """The bar has asked twice before this."""
@@ -706,7 +727,7 @@ class App:
             return
         finally:
             self.ai.release()
-        self.file(reply, {**note, "body": pen.settle(str(note["body"]), written)}, draft)
+        self.file(reply, {**note, "body": pen.settle(todo.settle(str(note["body"]), draft), written)}, draft)
 
     def file(self, reply, note, draft):
         """The finished note gets its folder, and the draft goes."""
@@ -743,7 +764,7 @@ class App:
                                               lambda: f"[PASSNOTE:{next(counter)}]")
         if found:
             reply.say("I spotted a password or key and did not save it.")
-        title = MARKER.sub("", " ".join(cleaned.split()[:6]))
+        title = MARKER.sub("", " ".join(re.sub(r"(?m)^\s*(\[[ xX]\]|#{1,3}|-{3,})\s+", "", cleaned).split()[:6]))
         topic, name = self.store.new_folder(topic, title)
         body, accounts = cleaned, []
         if account:  # a draft may have other accounts waiting; file only these

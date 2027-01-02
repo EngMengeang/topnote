@@ -89,6 +89,8 @@ Useful commands, typed at the start of a line:
 | `/account Kaggle: email password` | Keeps a login in a separate file. The AI never sees it. |
 | `/private Work: text` | Saves the note exactly as you wrote it, without the AI |
 | `/find budget` | Searches your notes |
+| `/todo` | A to-do list with boxes to tick. Open ones from all your notes are in one list at the side. |
+| `/h1`, `/num`, `/div` | A heading, a list with numbers, a line |
 | `/draw` | Opens a paper to write or draw on by hand |
 | `/pipeline how an online order works` | The AI draws it. Without words, you draw it yourself |
 

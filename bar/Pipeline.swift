@@ -4,7 +4,7 @@ import SwiftUI
 
 private let arrows = try! NSRegularExpression(pattern: #"\s*(?:->|→|=>)\s*"#)
 private let spaced = try! NSRegularExpression(pattern: #"\s(?:->|→|=>)(?:\s|$)"#)
-private let dash = try! NSRegularExpression(pattern: #"^\s*[-•*]\s+"#)
+private let dash = try! NSRegularExpression(pattern: #"^\s*(?:[-•*]\s+)?(?:\[[ xX]\]\s+)|^\s*[-•*]\s+"#)
 private let about = try! NSRegularExpression(pattern: #"(?i)^(?!.*next steps).*(flow|pipeline|process|steps|លំហូរ|ដំណើរការ)"#)
 private func hits(_ pattern: NSRegularExpression, _ text: String) -> Bool { pattern.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil }
 

@@ -64,6 +64,32 @@ func drive(_ bar: Bar) {
     }
 
     let cases: [String: () -> Void] = [
+        "blocks": {
+            type("/tod"); check("/ has to-do lists", model.slash.first?.name == "/todo"); enter()
+            type("buy ink"); enter(); type("call Dara"); enter(); enter()
+            check("a to-do list continues, and an empty one ends it", page.string == "[ ] buy ink\n[ ] call Dara\n")
+            for c in ["-", " ", "[", "]", " "] { type(c) }; type("ទិញទឹកខ្មៅ"); enter(); enter()
+            check("[] and a space make one too", page.string.hasSuffix("\n[ ] ទិញទឹកខ្មៅ\n"))
+            type("1. open"); enter(); type("close"); enter(); enter()
+            type("/h1 Plan"); enter(); enter(); type("## Small"); enter(); type("/div"); enter(); type("the end")
+            check("numbers, headings and a line", page.string.hasSuffix("1. open\n2. close\n# Plan\n## Small\n---\nthe end"))
+            enter(); settle(); picture("page")
+            let box = page.tickBoxes()[1], at = page.convert(NSPoint(x: box.midX, y: box.midY), to: nil)
+            page.mouseDown(with: NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); settle()
+            check("a click ticks it, and it is saved", page.string.contains("[x] call Dara") && read(".draft").contains("[x] call Dara"))
+            check("the cursor stays", page.selectedRange().location == (page.string as NSString).length)
+            check("the side shows what is open", model.todos.map(\.text) == ["buy ink", "ទិញទឹកខ្មៅ"])
+            press("Done: buy ink"); settle(); check("the box at the side ticks it on the page", page.string.hasPrefix("[x] buy ink") && model.todos.count == 1); picture("ticked")
+            page.setSelectedRange(NSRange(location: 2, length: 0)); _ = panel.shortcut("\r", true); settle()
+            check("⇧⌘Return opens it again", page.string.hasPrefix("[ ] buy ink") && model.todos.count == 2)
+            openTitled("Upcoming IR and ML Exams"); press("Done: buy ink"); settle()
+            check("also while you read another note", read(".draft").contains("[x] buy ink") && model.todos.count == 1 && model.current != nil)
+            caretToEnd(); enter(); type("[ ] bring the card"); enter(); settle(); check("a finished note has to-dos too", model.todos.contains { $0.text == "bring the card" && !$0.key.isEmpty }); picture("note")
+            press("todo:ទិញទឹកខ្មៅ"); settle()
+            check("the words open the place", model.current == nil && (page.string as NSString).substring(to: page.selectedRange().location).hasSuffix("ទិញទឹកខ្មៅ"))
+            for name in ["Midnight", "Blueprint"] { model.style.use(Ready.all.first { $0.name == name }!); wait(0.2); picture(name) }
+            model.resetLook()
+        },
         "rough": {
             type("meeting with Dara"); check("a line being typed is not sent", read(".draft").isEmpty)
             enter(); check("Return saves", read(".draft").contains("meeting with Dara"))
@@ -173,7 +199,7 @@ func drive(_ bar: Bar) {
             try? NSBitmapImageRep(data: Logo.menuIcon.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: pictures + "/menu-icon.png"))
             picture("empty"); check("no notes yet", model.notes.isEmpty)
             check("empty note is not sent to the AI", { command("\r"); return model.working == nil }())
-            panel.setContentSize(NSSize(width: 700, height: 400)); type("/"); picture("smallest"); check("menu opens", model.slash.count == 10)
+            panel.setContentSize(NSSize(width: 700, height: 400)); type("/"); picture("smallest"); check("menu opens", model.slash.count == 16)
             down(); down(); check("arrows choose", model.slashIndex == 2); escape(); check("Esc closes only the menu", model.slash.isEmpty && model.open)
             let area = panel.screen!.visibleFrame, edges = bar.edges
             let start = NSRect(x: area.midX.rounded() - 380, y: area.midY.rounded() - 250, width: 760, height: 500)
